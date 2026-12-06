@@ -32,11 +32,9 @@ function checkPassword(pw, hash) {
 }
 
 /* ============ AUTO-MIGRATION ============
-   The old single-user version had:
-     app_state (id INTEGER PRIMARY KEY CHECK (id=1), data, version, updated_at)
-     passkeys  (id, public_key, counter, transports, created_at)   -- no user_id
-     proofs    (id, payment_id, ...)                               -- no user_id
-   We detect and rename those before creating the new schema.
+   Detects old single-user tables and replaces them cleanly.
+   Old app_state had integer 'id'; old passkeys/proofs had no 'user_id'.
+   Also drops any broken half-created 'users' table from a failed deploy.
 */
 async function columnNames(table) {
   try {
@@ -45,21 +43,37 @@ async function columnNames(table) {
   } catch { return []; }
 }
 
-// app_state: old version has an integer 'id' column, new has 'user_id'
+// Drop a broken 'users' table if it exists but is missing password_hash
+// (this happens when a previous failed deploy created the table incorrectly)
+const userCols = await columnNames('users');
+if (userCols.length && !userCols.includes('password_hash')) {
+  console.log('Dropping malformed users table...');
+  await db.execute('DROP TABLE IF EXISTS users');
+}
+
+// app_state: old version has integer 'id', new has 'user_id'
 const appStateCols = await columnNames('app_state');
 if (appStateCols.length && !appStateCols.includes('user_id')) {
   console.log('Migrating old app_state table...');
   await db.execute('ALTER TABLE app_state RENAME TO app_state_legacy');
+} else if (appStateCols.includes('user_id')) {
+  // Drop any broken new-style app_state left from a failed deploy
+  // (it may exist but have no owner row, causing the password_hash error)
+  const linked = await db.execute('SELECT COUNT(*) as n FROM users').catch(() => ({ rows: [{ n: 0 }] }));
+  if (Number(linked.rows[0]?.n) === 0) {
+    console.log('Dropping orphaned app_state table (no users exist)...');
+    await db.execute('DROP TABLE IF EXISTS app_state');
+  }
 }
 
-// passkeys: old version has no 'user_id' column
+// passkeys: old version has no 'user_id'
 const passkeyCols = await columnNames('passkeys');
 if (passkeyCols.length && !passkeyCols.includes('user_id')) {
   console.log('Migrating old passkeys table...');
   await db.execute('ALTER TABLE passkeys RENAME TO passkeys_legacy');
 }
 
-// proofs: old version has no 'user_id' column
+// proofs: old version has no 'user_id'
 const proofCols = await columnNames('proofs');
 if (proofCols.length && !proofCols.includes('user_id')) {
   console.log('Migrating old proofs table...');
