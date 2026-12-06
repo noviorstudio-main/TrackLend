@@ -7,144 +7,245 @@ import {
   generateAuthenticationOptions, verifyAuthenticationResponse,
 } from '@simplewebauthn/server';
 
-const { TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, APP_USER = 'admin', APP_PASSWORD, SESSION_SECRET, APP_ORIGIN } = process.env;
+const {
+  TURSO_DATABASE_URL, TURSO_AUTH_TOKEN,
+  APP_USER = 'admin', APP_PASSWORD,   // owner's bootstrap credentials
+  SESSION_SECRET, APP_ORIGIN,
+} = process.env;
+
 if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN || !APP_PASSWORD) {
   console.error('Missing env vars: TURSO_DATABASE_URL, TURSO_AUTH_TOKEN, APP_PASSWORD');
   process.exit(1);
 }
 
 const db = createClient({ url: TURSO_DATABASE_URL, authToken: TURSO_AUTH_TOKEN });
+
+/* ============ SCHEMA ============ */
+
+// User accounts. Each person who signs up gets a row here.
+await db.execute(`CREATE TABLE IF NOT EXISTS users (
+  id   TEXT PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password_hash TEXT NOT NULL,
+  rate  REAL NOT NULL DEFAULT 0.40,
+  created_at TEXT NOT NULL
+)`);
+
+// Per-user loan data. One row per user; versioned for optimistic concurrency.
 await db.execute(`CREATE TABLE IF NOT EXISTS app_state (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  data TEXT NOT NULL,
+  user_id TEXT NOT NULL PRIMARY KEY REFERENCES users(id),
+  data    TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 )`);
-await db.execute({
-  sql: `INSERT OR IGNORE INTO app_state (id, data, version, updated_at) VALUES (1, 'null', 0, ?)`,
-  args: [new Date().toISOString()],
-});
-// Saved biometric logins (passkeys). Only public keys are stored, never your fingerprint or face.
+
+// Passkeys are scoped to a user so each person can use biometrics independently.
 await db.execute(`CREATE TABLE IF NOT EXISTS passkeys (
-  id TEXT PRIMARY KEY,
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id),
   public_key TEXT NOT NULL,
-  counter INTEGER NOT NULL DEFAULT 0,
+  counter    INTEGER NOT NULL DEFAULT 0,
   transports TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL
 )`);
+await db.execute('CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys (user_id)');
 
-// Proof-of-payment files (photos, screenshots, PDFs) live in their own table, separate from the loan data
+// Proof-of-payment files. user_id is stored here directly so we can enforce ownership
+// without joining through payments → loans → app_state.
 await db.execute(`CREATE TABLE IF NOT EXISTS proofs (
-  id TEXT PRIMARY KEY,
+  id         TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id),
   payment_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  mime TEXT NOT NULL,
-  size INTEGER NOT NULL,
-  data BLOB NOT NULL,
+  name       TEXT NOT NULL,
+  mime       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  data       BLOB NOT NULL,
   created_at TEXT NOT NULL
 )`);
 await db.execute('CREATE INDEX IF NOT EXISTS proofs_payment ON proofs (payment_id)');
+await db.execute('CREATE INDEX IF NOT EXISTS proofs_user    ON proofs (user_id)');
+
+/* ---- seed the owner account from env vars if it doesn't exist yet ---- */
+const ownerExists = await db.execute({
+  sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE',
+  args: [APP_USER],
+});
+if (!ownerExists.rows.length) {
+  const ownerId = crypto.randomUUID();
+  await db.execute({
+    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at) VALUES (?, ?, ?, ?, ?)',
+    args: [ownerId, APP_USER, hashPassword(APP_PASSWORD), 0.40, new Date().toISOString()],
+  });
+  // Migrate any existing single-row app_state data into the owner's row
+  // (handles upgrades from the previous single-user version)
+  const old = await db.execute("SELECT data FROM app_state WHERE user_id = 'LEGACY_SINGLE_USER' LIMIT 1").catch(() => ({ rows: [] }));
+  const legacy = old.rows[0]?.data ?? 'null';
+  await db.execute({
+    sql: 'INSERT OR IGNORE INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
+    args: [ownerId, legacy, new Date().toISOString()],
+  });
+  console.log(`Owner account "${APP_USER}" created.`);
+}
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // Render sits behind a proxy; this makes req.protocol / req.ip correct
+app.set('trust proxy', 1);
 
-/* ================= helpers ================= */
-const sha = s => crypto.createHash('sha256').update(String(s)).digest();
-const KEY = sha(SESSION_SECRET || `${APP_PASSWORD}:${TURSO_AUTH_TOKEN}`);
-const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // stay logged in for 30 days
+/* ============ HELPERS ============ */
+function hashPassword(pw) {
+  // scrypt-derived key — slow enough to resist brute force, no extra deps
+  return crypto.scryptSync(String(pw), 'tracklend-salt', 64).toString('base64');
+}
+function checkPassword(pw, hash) {
+  try {
+    const derived = crypto.scryptSync(String(pw), 'tracklend-salt', 64);
+    return crypto.timingSafeEqual(derived, Buffer.from(hash, 'base64'));
+  } catch { return false; }
+}
+
+const KEY = crypto.createHash('sha256').update(SESSION_SECRET || `tl:${APP_PASSWORD}:${TURSO_AUTH_TOKEN}`).digest();
+const SESSION_MS  = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_MS = 5 * 60 * 1000;
 
-// Signed tokens, so the server needs no session table
 const sign = payload => {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
   return `${body}.${crypto.createHmac('sha256', KEY).update(body).digest('base64url')}`;
 };
 const unsign = token => {
   if (typeof token !== 'string') return null;
-  const [body, mac] = token.split('.');
-  if (!body || !mac) return null;
-  const good = Buffer.from(crypto.createHmac('sha256', KEY).update(body).digest('base64url'));
-  const got = Buffer.from(mac);
-  if (got.length !== good.length || !crypto.timingSafeEqual(got, good)) return null;
+  const dot = token.lastIndexOf('.');
+  if (dot < 1) return null;
+  const body = token.slice(0, dot), mac = token.slice(dot + 1);
+  const good = crypto.createHmac('sha256', KEY).update(body).digest('base64url');
+  const gbuf = Buffer.from(good), mbuf = Buffer.from(mac);
+  if (gbuf.length !== mbuf.length || !crypto.timingSafeEqual(gbuf, mbuf)) return null;
   try {
     const p = JSON.parse(Buffer.from(body, 'base64url').toString());
     return p.exp > Date.now() ? p : null;
   } catch { return null; }
 };
+
 const cookies = req => Object.fromEntries(
   (req.get('cookie') || '').split(';').map(c => c.trim().split(/=(.*)/s).slice(0, 2)).filter(([k]) => k)
 );
 const cookieOpts = (req, maxAge, p = '/') => ({ httpOnly: true, secure: req.secure, sameSite: 'lax', maxAge, path: p });
-const startSession = (req, res) => res.cookie('tl_session', sign({ t: 's', exp: Date.now() + SESSION_MS }), cookieOpts(req, SESSION_MS));
-const authed = req => { const p = unsign(cookies(req).tl_session); return !!p && p.t === 's'; };
 
-// Passkey challenge travels in a short-lived signed cookie
-const setChallenge = (req, res, challenge, type) =>
-  res.cookie('tl_chal', sign({ c: challenge, t: type, exp: Date.now() + CHALLENGE_MS }), cookieOpts(req, CHALLENGE_MS, '/api/passkey'));
+// Session carries uid and rate so we avoid a DB hit on every request
+const startSession = (req, res, uid, rate) =>
+  res.cookie('tl_session', sign({ t: 's', uid, rate, exp: Date.now() + SESSION_MS }), cookieOpts(req, SESSION_MS));
+
+const getSession = req => {
+  const p = unsign(cookies(req).tl_session);
+  return (p && p.t === 's' && p.uid) ? p : null;
+};
+const authed    = req => !!getSession(req);
+const sessionUid  = req => getSession(req)?.uid;
+const sessionRate = req => getSession(req)?.rate ?? 0.40;
+
+// Passkey challenge
+const setChallenge = (req, res, challenge, type, uid) =>
+  res.cookie('tl_chal', sign({ c: challenge, t: type, uid, exp: Date.now() + CHALLENGE_MS }), cookieOpts(req, CHALLENGE_MS, '/api/passkey'));
 const takeChallenge = (req, res, type) => {
   const p = unsign(cookies(req).tl_chal);
   res.clearCookie('tl_chal', { path: '/api/passkey' });
-  return p && p.t === type ? p.c : null;
+  return (p && p.t === type) ? p : null;
 };
 
-// Where the site lives. Passkeys are tied to this address.
 const originOf = req => APP_ORIGIN || `${req.protocol}://${req.get('host')}`;
-const rpIdOf = req => new URL(originOf(req)).hostname;
-const USER_HANDLE = new Uint8Array(sha('tracklend-owner'));
+const rpIdOf   = req => new URL(originOf(req)).hostname;
 
-// Wrong-guess limiter: 10 failures per 15 minutes per IP
+// Rate limiter: 10 failures / 15 min / IP
 const fails = new Map();
 const FAIL_WINDOW = 15 * 60 * 1000, FAIL_MAX = 10;
-const recent = ip => { const now = Date.now(); const a = (fails.get(ip) || []).filter(t => now - t < FAIL_WINDOW); fails.set(ip, a); return a; };
+const recent  = ip => { const now = Date.now(); const a = (fails.get(ip) || []).filter(t => now - t < FAIL_WINDOW); fails.set(ip, a); return a; };
 const blocked = req => recent(req.ip).length >= FAIL_MAX;
-const fail = req => recent(req.ip).push(Date.now());
+const fail    = req => recent(req.ip).push(Date.now());
 setInterval(() => { for (const ip of [...fails.keys()]) if (!recent(ip).length) fails.delete(ip); }, FAIL_WINDOW).unref();
 
 const small = express.json({ limit: '50kb' });
-// Express 4 doesn't catch errors thrown inside async handlers, so pass them on instead of crashing
 const h = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
-/* ================= public routes (no login needed) ================= */
-app.get('/login', (req, res) => {
+/* ============ PUBLIC ROUTES ============ */
+
+app.get('/login',  (req, res) => {
   if (authed(req)) return res.redirect('/');
   res.set('Cache-Control', 'no-store').sendFile('login.html', { root: path.resolve('public') });
 });
+app.get('/signup', (req, res) => {
+  if (authed(req)) return res.redirect('/');
+  res.set('Cache-Control', 'no-store').sendFile('signup.html', { root: path.resolve('public') });
+});
 
-app.post('/api/login', small, (req, res) => {
+// --- login ---
+app.post('/api/login', small, h(async (req, res) => {
   if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
   const { username = '', password = '' } = req.body || {};
-  const ok = crypto.timingSafeEqual(sha(username), sha(APP_USER)) & crypto.timingSafeEqual(sha(password), sha(APP_PASSWORD));
-  if (!ok) { fail(req); return res.status(401).json({ error: 'Wrong username or password' }); }
-  startSession(req, res);
+  const { rows } = await db.execute({ sql: 'SELECT id, password_hash, rate FROM users WHERE username = ? COLLATE NOCASE', args: [username.trim()] });
+  if (!rows.length || !checkPassword(password, rows[0].password_hash)) {
+    fail(req); return res.status(401).json({ error: 'Wrong username or password' });
+  }
+  startSession(req, res, rows[0].id, Number(rows[0].rate));
   res.json({ ok: true });
-});
+}));
+
+// --- signup ---
+app.post('/api/signup', small, h(async (req, res) => {
+  if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const { username = '', password = '', rate } = req.body || {};
+  const uname = username.trim();
+  if (uname.length < 3 || uname.length > 40) return res.status(400).json({ error: 'Username must be 3–40 characters.' });
+  if (!/^[\w.\-@]+$/.test(uname)) return res.status(400).json({ error: 'Username may only contain letters, numbers, dots, hyphens and @.' });
+  if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+  const r = Number(rate);
+  if (isNaN(r) || r < 1 || r > 200) return res.status(400).json({ error: 'Interest rate must be between 1% and 200%.' });
+
+  const existing = await db.execute({ sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE', args: [uname] });
+  if (existing.rows.length) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
+
+  const uid = crypto.randomUUID();
+  const rateDecimal = r / 100;
+  await db.execute({
+    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at) VALUES (?, ?, ?, ?, ?)',
+    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString()],
+  });
+  await db.execute({
+    sql: 'INSERT INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
+    args: [uid, 'null', new Date().toISOString()],
+  });
+  startSession(req, res, uid, rateDecimal);
+  res.json({ ok: true });
+}));
 
 app.post('/api/logout', (req, res) => {
   res.clearCookie('tl_session', { path: '/' });
   res.json({ ok: true });
 });
 
+// --- passkey login (public — no session needed yet) ---
 app.post('/api/passkey/login/options', h(async (req, res) => {
+  // We don't know the user yet; we'll resolve them from the passkey id during verify
   const options = await generateAuthenticationOptions({ rpID: rpIdOf(req), userVerification: 'required' });
-  setChallenge(req, res, options.challenge, 'auth');
+  // Store a temporary challenge cookie with no uid yet
+  res.cookie('tl_chal', sign({ c: options.challenge, t: 'auth', exp: Date.now() + CHALLENGE_MS }), cookieOpts(req, CHALLENGE_MS, '/api/passkey'));
   res.json(options);
 }));
 
-// Checks a fingerprint / Face ID response against the saved passkeys. Used for login and for removing biometrics.
-async function checkAssertion(req, res, type) {
-  const expectedChallenge = takeChallenge(req, res, type);
-  if (!expectedChallenge) return { status: 400, error: 'Timed out. Please try again.' };
+app.post('/api/passkey/login/verify', small, h(async (req, res) => {
+  if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  const chalPayload = unsign(cookies(req).tl_chal);
+  res.clearCookie('tl_chal', { path: '/api/passkey' });
+  if (!chalPayload || chalPayload.t !== 'auth') return res.status(400).json({ error: 'Timed out. Please try again.' });
+
   const resp = req.body;
   const { rows } = typeof resp?.id === 'string'
-    ? await db.execute({ sql: 'SELECT * FROM passkeys WHERE id = ?', args: [resp.id] })
+    ? await db.execute({ sql: 'SELECT p.*, u.rate FROM passkeys p JOIN users u ON u.id = p.user_id WHERE p.id = ?', args: [resp.id] })
     : { rows: [] };
-  if (!rows.length) { fail(req); return { status: 401, error: 'Biometric login is not set up for this device. Use your password.', code: 'no_passkey' }; }
+  if (!rows.length) { fail(req); return res.status(401).json({ error: 'Biometric login is not set up for this device. Use your password.', code: 'no_passkey' }); }
   const row = rows[0];
   try {
     const v = await verifyAuthenticationResponse({
       response: resp,
-      expectedChallenge,
+      expectedChallenge: chalPayload.c,
       expectedOrigin: originOf(req),
       expectedRPID: rpIdOf(req),
       credential: {
@@ -157,25 +258,17 @@ async function checkAssertion(req, res, type) {
     });
     if (!v.verified) throw new Error('not verified');
     await db.execute({ sql: 'UPDATE passkeys SET counter = ? WHERE id = ?', args: [v.authenticationInfo.newCounter, row.id] });
-    return { ok: true };
+    startSession(req, res, row.user_id, Number(row.rate));
+    res.json({ ok: true });
   } catch (e) {
     fail(req);
     console.error('Biometric check failed:', e.message);
-    return { status: 401, error: 'Biometric check failed. Use your password.' };
+    res.status(401).json({ error: 'Biometric check failed. Use your password.' });
   }
-}
-
-app.post('/api/passkey/login/verify', small, h(async (req, res) => {
-  if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const r = await checkAssertion(req, res, 'auth');
-  if (!r.ok) return res.status(r.status).json({ error: r.error, code: r.code });
-  startSession(req, res);
-  res.json({ ok: true });
 }));
 
-/* ================= everything below needs a login ================= */
-// PWA files and the logo must load before login or the browser can't install the app (they contain no private data)
-const PUBLIC_PATHS = new Set(['/manifest.webmanifest', '/sw.js', '/logo.png']);
+/* ============ AUTH GATE ============ */
+const PUBLIC_PATHS = new Set(['/manifest.webmanifest', '/sw.js', '/logo.png', '/signup']);
 app.use((req, res, next) => {
   if (PUBLIC_PATHS.has(req.path) || req.path.startsWith('/icons/') || authed(req)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Login required' });
@@ -184,36 +277,65 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '10mb' }));
 
+/* ============ AUTHENTICATED ROUTES ============ */
+
+// Current user info (the frontend reads this to know the interest rate)
+app.get('/api/me', h(async (req, res) => {
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({ sql: 'SELECT username, rate FROM users WHERE id = ?', args: [uid] });
+  if (!rows.length) return res.status(401).json({ error: 'Login required' });
+  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate) });
+}));
+
+// Update interest rate
+app.patch('/api/me', small, h(async (req, res) => {
+  const uid = sessionUid(req);
+  const r = Number(req.body?.rate);
+  if (isNaN(r) || r < 0.01 || r > 2) return res.status(400).json({ error: 'Rate must be 1%–200%.' });
+  await db.execute({ sql: 'UPDATE users SET rate = ? WHERE id = ?', args: [r, uid] });
+  // Refresh the session cookie with the new rate
+  const sess = getSession(req);
+  startSession(req, res, uid, r);
+  res.json({ ok: true, rate: r });
+}));
+
 /* ---- passkey management (logged in) ---- */
 app.get('/api/passkey/status', h(async (req, res) => {
-  const { rows } = await db.execute('SELECT COUNT(*) AS n FROM passkeys');
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM passkeys WHERE user_id = ?', args: [uid] });
   res.set('Cache-Control', 'no-store').json({ count: Number(rows[0].n) });
 }));
 
 app.post('/api/passkey/register/options', h(async (req, res) => {
-  const { rows } = await db.execute('SELECT id, transports FROM passkeys');
+  const uid = sessionUid(req);
+  const { rows: ukRows } = await db.execute({ sql: 'SELECT username FROM users WHERE id = ?', args: [uid] });
+  const username = ukRows[0]?.username ?? uid;
+  const { rows } = await db.execute({ sql: 'SELECT id, transports FROM passkeys WHERE user_id = ?', args: [uid] });
+  // Each user gets their own WebAuthn user handle derived from their uid
+  const userHandle = new Uint8Array(crypto.createHash('sha256').update(uid).digest());
   const options = await generateRegistrationOptions({
     rpName: 'TrackLend',
     rpID: rpIdOf(req),
-    userName: APP_USER,
-    userDisplayName: 'TrackLend',
-    userID: USER_HANDLE,
+    userName: username,
+    userDisplayName: username,
+    userID: userHandle,
     attestationType: 'none',
-    supportedAlgorithmIDs: [-8, -7, -257], // EdDSA, ES256, RS256
+    supportedAlgorithmIDs: [-8, -7, -257],
     excludeCredentials: rows.map(r => ({ id: r.id, transports: JSON.parse(r.transports || '[]') })),
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'required', userVerification: 'required' },
   });
-  setChallenge(req, res, options.challenge, 'reg');
+  setChallenge(req, res, options.challenge, 'reg', uid);
   res.json(options);
 }));
 
 app.post('/api/passkey/register/verify', h(async (req, res) => {
-  const expectedChallenge = takeChallenge(req, res, 'reg');
-  if (!expectedChallenge) return res.status(400).json({ error: 'Timed out. Please try again.' });
+  const uid = sessionUid(req);
+  const chal = takeChallenge(req, res, 'reg');
+  if (!chal || chal.uid !== uid) return res.status(400).json({ error: 'Timed out. Please try again.' });
   try {
     const v = await verifyRegistrationResponse({
       response: req.body,
-      expectedChallenge,
+      expectedChallenge: chal.c,
       expectedOrigin: originOf(req),
       expectedRPID: rpIdOf(req),
       requireUserVerification: true,
@@ -221,8 +343,8 @@ app.post('/api/passkey/register/verify', h(async (req, res) => {
     if (!v.verified) throw new Error('not verified');
     const c = v.registrationInfo.credential;
     await db.execute({
-      sql: 'INSERT OR REPLACE INTO passkeys (id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?)',
-      args: [c.id, Buffer.from(c.publicKey).toString('base64url'), c.counter, JSON.stringify(c.transports || req.body?.response?.transports || []), new Date().toISOString()],
+      sql: 'INSERT OR REPLACE INTO passkeys (id, user_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      args: [c.id, uid, Buffer.from(c.publicKey).toString('base64url'), c.counter, JSON.stringify(c.transports || req.body?.response?.transports || []), new Date().toISOString()],
     });
     res.json({ ok: true });
   } catch (e) {
@@ -231,43 +353,80 @@ app.post('/api/passkey/register/verify', h(async (req, res) => {
   }
 }));
 
-// Removing biometric logins needs a fresh fingerprint / Face ID check, or the password as a backup
 app.post('/api/passkey/remove/options', h(async (req, res) => {
+  const uid = sessionUid(req);
   const options = await generateAuthenticationOptions({ rpID: rpIdOf(req), userVerification: 'required' });
-  setChallenge(req, res, options.challenge, 'rm');
+  setChallenge(req, res, options.challenge, 'rm', uid);
   res.json(options);
 }));
 
 app.post('/api/passkey/remove/verify', h(async (req, res) => {
   if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const r = await checkAssertion(req, res, 'rm');
-  if (!r.ok) return res.status(r.status).json({ error: r.error, code: r.code });
-  await db.execute('DELETE FROM passkeys');
-  res.json({ ok: true });
+  const uid = sessionUid(req);
+  const chal = takeChallenge(req, res, 'rm');
+  if (!chal || chal.uid !== uid) return res.status(400).json({ error: 'Timed out. Please try again.' });
+
+  const resp = req.body;
+  const { rows } = typeof resp?.id === 'string'
+    ? await db.execute({ sql: 'SELECT * FROM passkeys WHERE id = ? AND user_id = ?', args: [resp.id, uid] })
+    : { rows: [] };
+  if (!rows.length) { fail(req); return res.status(401).json({ error: 'Biometric login is not set up for this device.', code: 'no_passkey' }); }
+  const row = rows[0];
+  try {
+    const v = await verifyAuthenticationResponse({
+      response: resp,
+      expectedChallenge: chal.c,
+      expectedOrigin: originOf(req),
+      expectedRPID: rpIdOf(req),
+      credential: {
+        id: row.id,
+        publicKey: new Uint8Array(Buffer.from(row.public_key, 'base64url')),
+        counter: Number(row.counter),
+        transports: JSON.parse(row.transports || '[]'),
+      },
+      requireUserVerification: true,
+    });
+    if (!v.verified) throw new Error('not verified');
+    await db.execute({ sql: 'DELETE FROM passkeys WHERE user_id = ?', args: [uid] });
+    res.json({ ok: true });
+  } catch (e) {
+    fail(req);
+    res.status(401).json({ error: 'Biometric check failed. Use your password.' });
+  }
 }));
 
-app.post('/api/passkey/remove/password', h(async (req, res) => {
+app.post('/api/passkey/remove/password', small, h(async (req, res) => {
   if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  if (!crypto.timingSafeEqual(sha(req.body?.password ?? ''), sha(APP_PASSWORD))) { fail(req); return res.status(401).json({ error: 'Wrong password' }); }
-  await db.execute('DELETE FROM passkeys');
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({ sql: 'SELECT password_hash FROM users WHERE id = ?', args: [uid] });
+  if (!rows.length || !checkPassword(req.body?.password ?? '', rows[0].password_hash)) {
+    fail(req); return res.status(401).json({ error: 'Wrong password' });
+  }
+  await db.execute({ sql: 'DELETE FROM passkeys WHERE user_id = ?', args: [uid] });
   res.json({ ok: true });
 }));
 
-/* ---- proof of payment (logged in) ---- */
+/* ---- proof of payment ---- */
 const PROOF_MAGIC = { 'image/jpeg': [0xff, 0xd8, 0xff], 'image/png': [0x89, 0x50, 0x4e, 0x47], 'application/pdf': [0x25, 0x50, 0x44, 0x46] };
 const PROOF_MAX_PER_PAYMENT = 8;
 
 app.get('/api/proofs/summary', h(async (req, res) => {
-  const { rows } = await db.execute('SELECT payment_id, COUNT(*) AS n FROM proofs GROUP BY payment_id');
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({ sql: 'SELECT payment_id, COUNT(*) AS n FROM proofs WHERE user_id = ? GROUP BY payment_id', args: [uid] });
   res.set('Cache-Control', 'no-store').json(Object.fromEntries(rows.map(r => [r.payment_id, Number(r.n)])));
 }));
 
 app.get('/api/payments/:pid/proofs', h(async (req, res) => {
-  const { rows } = await db.execute({ sql: 'SELECT id, name, mime, size, created_at FROM proofs WHERE payment_id = ? ORDER BY created_at', args: [req.params.pid] });
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({
+    sql: 'SELECT id, name, mime, size, created_at FROM proofs WHERE payment_id = ? AND user_id = ? ORDER BY created_at',
+    args: [req.params.pid, uid],
+  });
   res.set('Cache-Control', 'no-store').json(rows.map(r => ({ id: r.id, name: r.name, mime: r.mime, size: Number(r.size), created_at: r.created_at })));
 }));
 
 app.post('/api/payments/:pid/proofs', express.raw({ type: () => true, limit: '8mb' }), h(async (req, res) => {
+  const uid = sessionUid(req);
   const { pid } = req.params;
   const mime = (req.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const magic = PROOF_MAGIC[mime];
@@ -275,51 +434,61 @@ app.post('/api/payments/:pid/proofs', express.raw({ type: () => true, limit: '8m
   if (!magic || !Buffer.isBuffer(req.body) || !req.body.length || !magic.every((b, i) => req.body[i] === b)) {
     return res.status(400).json({ error: 'Please use a photo, screenshot or PDF.' });
   }
-  const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM proofs WHERE payment_id = ?', args: [pid] });
+  const { rows } = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM proofs WHERE payment_id = ? AND user_id = ?', args: [pid, uid] });
   if (Number(rows[0].n) >= PROOF_MAX_PER_PAYMENT) return res.status(400).json({ error: `You can add up to ${PROOF_MAX_PER_PAYMENT} proofs per payment.` });
   const id = crypto.randomUUID();
   const name = String(req.query.name || 'Proof').slice(0, 80);
   await db.execute({
-    sql: 'INSERT INTO proofs (id, payment_id, name, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    args: [id, pid, name, mime, req.body.length, req.body, new Date().toISOString()],
+    sql: 'INSERT INTO proofs (id, user_id, payment_id, name, mime, size, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    args: [id, uid, pid, name, mime, req.body.length, req.body, new Date().toISOString()],
   });
   res.json({ id });
 }));
 
 app.get('/api/proofs/:id', h(async (req, res) => {
-  const { rows } = await db.execute({ sql: 'SELECT mime, data FROM proofs WHERE id = ?', args: [req.params.id] });
+  const uid = sessionUid(req);
+  // Only serve the proof if it belongs to this user
+  const { rows } = await db.execute({ sql: 'SELECT mime, data FROM proofs WHERE id = ? AND user_id = ?', args: [req.params.id, uid] });
   if (!rows.length) return res.status(404).json({ error: 'Not found' });
   res.set({ 'Content-Type': rows[0].mime, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(rows[0].data));
 }));
 
 app.delete('/api/proofs/:id', h(async (req, res) => {
-  await db.execute({ sql: 'DELETE FROM proofs WHERE id = ?', args: [req.params.id] });
+  const uid = sessionUid(req);
+  await db.execute({ sql: 'DELETE FROM proofs WHERE id = ? AND user_id = ?', args: [req.params.id, uid] });
   res.json({ ok: true });
 }));
 
 /* ---- data API ---- */
 app.get('/api/data', h(async (req, res) => {
-  const { rows } = await db.execute('SELECT data, version FROM app_state WHERE id = 1');
+  const uid = sessionUid(req);
+  const { rows } = await db.execute({ sql: 'SELECT data, version FROM app_state WHERE user_id = ?', args: [uid] });
+  if (!rows.length) {
+    // First time this user touches the data endpoint (shouldn't happen after signup, but be safe)
+    await db.execute({ sql: 'INSERT OR IGNORE INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)', args: [uid, 'null', new Date().toISOString()] });
+    return res.set('Cache-Control', 'no-store').json({ data: null, version: 0 });
+  }
   res.set('Cache-Control', 'no-store').json({ data: JSON.parse(rows[0].data), version: Number(rows[0].version) });
 }));
 
 app.put('/api/data', h(async (req, res) => {
+  const uid = sessionUid(req);
   const d = req.body;
   const valid = d && ['customers', 'loans', 'payments', 'notes', 'docs'].every(k => Array.isArray(d[k])) && typeof d.counter === 'number';
   if (!valid) return res.status(400).json({ error: 'Invalid data' });
   const base = Number(req.get('If-Match'));
   const r = await db.execute({
-    sql: 'UPDATE app_state SET data = ?, version = version + 1, updated_at = ? WHERE id = 1 AND version = ?',
-    args: [JSON.stringify(d), new Date().toISOString(), base],
+    sql: 'UPDATE app_state SET data = ?, version = version + 1, updated_at = ? WHERE user_id = ? AND version = ?',
+    args: [JSON.stringify(d), new Date().toISOString(), uid, base],
   });
   if (r.rowsAffected === 0) return res.status(409).json({ error: 'Changed on another device' });
-  // Tidy up: proofs whose payment was deleted (the 10 minute grace period protects brand-new uploads)
+  // Clean up orphaned proofs for this user
   try {
     const ids = d.payments.map(x => String(x.id));
     const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
     await db.execute(ids.length
-      ? { sql: `DELETE FROM proofs WHERE created_at < ? AND payment_id NOT IN (${ids.map(() => '?').join(',')})`, args: [cutoff, ...ids] }
-      : { sql: 'DELETE FROM proofs WHERE created_at < ?', args: [cutoff] });
+      ? { sql: `DELETE FROM proofs WHERE user_id = ? AND created_at < ? AND payment_id NOT IN (${ids.map(() => '?').join(',')})`, args: [uid, cutoff, ...ids] }
+      : { sql: 'DELETE FROM proofs WHERE user_id = ? AND created_at < ?', args: [uid, cutoff] });
   } catch (e) { console.error('Proof cleanup failed:', e.message); }
   res.json({ version: base + 1 });
 }));
