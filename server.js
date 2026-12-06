@@ -20,6 +20,17 @@ if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN || !APP_PASSWORD) {
 
 const db = createClient({ url: TURSO_DATABASE_URL, authToken: TURSO_AUTH_TOKEN });
 
+/* ============ PASSWORD HELPERS (must be defined before schema runs) ============ */
+function hashPassword(pw) {
+  return crypto.scryptSync(String(pw), 'tracklend-salt', 64).toString('base64');
+}
+function checkPassword(pw, hash) {
+  try {
+    const derived = crypto.scryptSync(String(pw), 'tracklend-salt', 64);
+    return crypto.timingSafeEqual(derived, Buffer.from(hash, 'base64'));
+  } catch { return false; }
+}
+
 /* ============ AUTO-MIGRATION ============
    The old single-user version had:
      app_state (id INTEGER PRIMARY KEY CHECK (id=1), data, version, updated_at)
@@ -126,17 +137,6 @@ app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
 /* ============ HELPERS ============ */
-function hashPassword(pw) {
-  // scrypt-derived key — slow enough to resist brute force, no extra deps
-  return crypto.scryptSync(String(pw), 'tracklend-salt', 64).toString('base64');
-}
-function checkPassword(pw, hash) {
-  try {
-    const derived = crypto.scryptSync(String(pw), 'tracklend-salt', 64);
-    return crypto.timingSafeEqual(derived, Buffer.from(hash, 'base64'));
-  } catch { return false; }
-}
-
 const KEY = crypto.createHash('sha256').update(SESSION_SECRET || `tl:${APP_PASSWORD}:${TURSO_AUTH_TOKEN}`).digest();
 const SESSION_MS  = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_MS = 5 * 60 * 1000;
