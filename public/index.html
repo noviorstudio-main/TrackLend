@@ -182,16 +182,26 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 <div id="toast"></div>
 <script>
 'use strict';
-/* ============ DATA LAYER (swap this object for a database/API later) ============ */
-const RATE = 0.40;
+/* ============ USER CONFIG (rate is loaded from /api/me at startup) ============ */
+let RATE = 0.40;         // decimal, e.g. 0.30 for 30%
+let CURRENT_USER = '';   // username, shown in More tab
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const Store = {
   KEY: 'tracklend.v1',
   data: null,
   version: 0, ready: false, _q: Promise.resolve(),
   async load() {
-    const r = await fetch('/api/data', { cache: 'no-store' });
-    if (r.status === 401) { location.href = '/login'; return new Promise(() => {}); }
+    // Load user config and loan data in parallel
+    const [meRes, r] = await Promise.all([
+      fetch('/api/me', { cache: 'no-store' }),
+      fetch('/api/data', { cache: 'no-store' }),
+    ]);
+    if (meRes.status === 401 || r.status === 401) { location.href = '/login'; return new Promise(() => {}); }
+    if (meRes.ok) {
+      const me = await meRes.json();
+      RATE = Number(me.rate) || 0.40;
+      CURRENT_USER = me.username || '';
+    }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
     this.version = j.version;
@@ -546,7 +556,7 @@ function vLoan(id) {
   <div class="bar"><i style="width:${pct}%"></i></div><div class="hint">${pct}% repaid</div>
   <div class="card" style="margin-top:14px">
     <div class="kv"><span>Amount borrowed</span><span class="mono">${money(l.principal)}</span></div>
-    <div class="kv"><span>Interest (40%)</span><span class="mono">${money(k.interest)}</span></div>
+    <div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono">${money(k.interest)}</span></div>
     <div class="kv"><span>Total repayable</span><span class="mono">${money(k.total)}</span></div>
     <div class="kv"><span>Total repaid</span><span class="mono">${money(k.paid)}</span></div>
     <div class="kv"><span>Issued</span><span>${fmtDate(l.issue)}</span></div>
@@ -633,8 +643,23 @@ async function enableBio() {
 
 function vMore() {
   const d = Store.data;
+  const ratePct = Math.round(RATE * 1000) / 10; // e.g. 0.30 → 30, handles 1 decimal
   return header('More') + `
-  <div class="card"><div class="kv"><span>Customers</span><span class="mono">${d.customers.length}</span></div><div class="kv"><span>Loans</span><span class="mono">${d.loans.length}</span></div><div class="kv"><span>Payments</span><span class="mono">${d.payments.length}</span></div><div class="kv"><span>Interest rate</span><span class="mono">40% flat</span></div></div>
+  <div class="card">
+    ${CURRENT_USER ? `<div class="kv"><span>Account</span><span class="mono">${esc(CURRENT_USER)}</span></div>` : ''}
+    <div class="kv"><span>Customers</span><span class="mono">${d.customers.length}</span></div>
+    <div class="kv"><span>Loans</span><span class="mono">${d.loans.length}</span></div>
+    <div class="kv"><span>Payments</span><span class="mono">${d.payments.length}</span></div>
+    <div class="kv"><span>Interest rate</span><span class="mono">${ratePct}% flat</span></div>
+  </div>
+  <h2>Interest rate</h2>
+  <div class="card"><p class="hint" style="margin:0 0 10px">Change the flat rate applied to all future loan calculations. Existing loan totals already recorded are not affected.</p>
+  <div style="display:flex;gap:8px;align-items:center">
+    <input id="rateInput" type="number" inputmode="decimal" min="1" max="200" step="0.1" value="${ratePct}" style="max-width:120px;margin:0">
+    <span style="color:var(--muted)">%</span>
+    <button class="btn sm" data-act="save-rate" style="margin:0">Save</button>
+  </div>
+  <div class="err" id="rateErr" style="display:none;margin-top:6px"></div></div>
   <h2>Appearance</h2>
   <div class="list">${themeBtn}</div>
   <h2>Security</h2>
@@ -643,8 +668,7 @@ function vMore() {
   <div class="list"><button class="btn block" data-act="export">Export all data to CSV</button><button class="btn block" data-act="backup">Back up data (JSON)</button><button class="btn block" data-act="restore">Restore from backup (JSON)</button></div>
   <input type="file" id="restorefile" accept="application/json,.json" style="display:none">
   <h2>Data</h2>
-  <div class="list"><button class="btn block" data-act="demo">Reload demo data</button><button class="btn d block" data-act="wipe">Delete all data</button></div>
-  <div class="hint" style="margin-top:14px">Data is saved on this phone, in this browser only. Back it up regularly.</div>`;
+  <div class="list"><button class="btn block" data-act="demo">Reload demo data</button><button class="btn d block" data-act="wipe">Delete all data</button></div>`;
 }
 
 /* ============ SHEETS & FORMS ============ */
@@ -712,7 +736,7 @@ function updateLoanPreview() {
   const p = parseAmount($('#f_principal').value);
   if (isNaN(p) || p <= 0) { el.innerHTML = '<div class="muted small">Enter an amount to see interest and total.</div>'; return; }
   const i = r2(p * RATE);
-  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div><div class="kv"><span>Interest (40%)</span><span class="mono amber">${money(i)}</span></div><div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>`;
+  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div><div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono amber">${money(i)}</span></div><div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>`;
 }
 function submitLoan(f) {
   const id = f.dataset.id, v = Object.fromEntries(new FormData(f)), errs = {};
@@ -724,7 +748,7 @@ function submitLoan(f) {
   if (!v.due) errs.due = 'Pick a due date.'; else if (v.issue && v.due < v.issue) errs.due = 'Due date cannot be before the issue date.';
   if (!setErr(f, errs)) return;
   if (id) { Store.update('loans', id, { principal: p, issue: v.issue, due: v.due }); }
-  else { const l = Store.add('loans', { customerId, principal: p, issue: v.issue, due: v.due }); toast('Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest'); }
+  else { const l = Store.add('loans', { customerId, principal: p, issue: v.issue, due: v.due }); toast('Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
   closeSheet(); render(true); if (id) toast('Loan updated');
 }
 
@@ -873,6 +897,24 @@ document.addEventListener('click', e => {
     case 'restore': $('#restorefile').click(); break;
     case 'demo': confirmSheet('Replace everything with the demo data?', 'Replace', () => { Store.replaceAll(seed()); S.view = null; render(); toast('Demo data loaded'); }); break;
     case 'wipe': confirmSheet('Delete ALL customers, loans and payments? Back up first if you may need them. This cannot be undone.', 'Delete everything', () => { Store.clear(); S.view = null; render(); toast('All data deleted'); }); break;
+    case 'save-rate': {
+      const inp = $('#rateInput'), errEl = $('#rateErr');
+      if (!inp) break;
+      const v = parseFloat(inp.value);
+      if (isNaN(v) || v < 1 || v > 200) {
+        if (errEl) { errEl.textContent = 'Enter a rate between 1% and 200%.'; errEl.style.display = 'block'; }
+        break;
+      }
+      if (errEl) errEl.style.display = 'none';
+      fetch('/api/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rate: v / 100 }) })
+        .then(r => r.json())
+        .then(j => {
+          if (j.ok) { RATE = v / 100; toast('Interest rate updated to ' + v + '%'); render(true); }
+          else toast(j.error || 'Could not save rate');
+        })
+        .catch(() => toast('Could not save rate'));
+      break;
+    }
   }
 });
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
