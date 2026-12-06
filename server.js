@@ -20,6 +20,41 @@ if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN || !APP_PASSWORD) {
 
 const db = createClient({ url: TURSO_DATABASE_URL, authToken: TURSO_AUTH_TOKEN });
 
+/* ============ AUTO-MIGRATION ============
+   The old single-user version had:
+     app_state (id INTEGER PRIMARY KEY CHECK (id=1), data, version, updated_at)
+     passkeys  (id, public_key, counter, transports, created_at)   -- no user_id
+     proofs    (id, payment_id, ...)                               -- no user_id
+   We detect and rename those before creating the new schema.
+*/
+async function columnNames(table) {
+  try {
+    const r = await db.execute({ sql: `PRAGMA table_info(${table})`, args: [] });
+    return r.rows.map(row => String(row.name));
+  } catch { return []; }
+}
+
+// app_state: old version has an integer 'id' column, new has 'user_id'
+const appStateCols = await columnNames('app_state');
+if (appStateCols.length && !appStateCols.includes('user_id')) {
+  console.log('Migrating old app_state table...');
+  await db.execute('ALTER TABLE app_state RENAME TO app_state_legacy');
+}
+
+// passkeys: old version has no 'user_id' column
+const passkeyCols = await columnNames('passkeys');
+if (passkeyCols.length && !passkeyCols.includes('user_id')) {
+  console.log('Migrating old passkeys table...');
+  await db.execute('ALTER TABLE passkeys RENAME TO passkeys_legacy');
+}
+
+// proofs: old version has no 'user_id' column
+const proofCols = await columnNames('proofs');
+if (proofCols.length && !proofCols.includes('user_id')) {
+  console.log('Migrating old proofs table...');
+  await db.execute('ALTER TABLE proofs RENAME TO proofs_legacy');
+}
+
 /* ============ SCHEMA ============ */
 
 // User accounts. Each person who signs up gets a row here.
@@ -76,15 +111,14 @@ if (!ownerExists.rows.length) {
     sql: 'INSERT INTO users (id, username, password_hash, rate, created_at) VALUES (?, ?, ?, ?, ?)',
     args: [ownerId, APP_USER, hashPassword(APP_PASSWORD), 0.40, new Date().toISOString()],
   });
-  // Migrate any existing single-row app_state data into the owner's row
-  // (handles upgrades from the previous single-user version)
-  const old = await db.execute("SELECT data FROM app_state WHERE user_id = 'LEGACY_SINGLE_USER' LIMIT 1").catch(() => ({ rows: [] }));
-  const legacy = old.rows[0]?.data ?? 'null';
+  // Pull existing loan data from the legacy table (your old data) into the owner's new row
+  const legacy = await db.execute('SELECT data FROM app_state_legacy LIMIT 1').catch(() => ({ rows: [] }));
+  const legacyData = legacy.rows[0]?.data ?? 'null';
   await db.execute({
     sql: 'INSERT OR IGNORE INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
-    args: [ownerId, legacy, new Date().toISOString()],
+    args: [ownerId, legacyData, new Date().toISOString()],
   });
-  console.log(`Owner account "${APP_USER}" created.`);
+  console.log(`Owner account "${APP_USER}" created. Legacy data migrated: ${legacyData !== 'null' ? 'yes' : 'no'}`);
 }
 
 const app = express();
