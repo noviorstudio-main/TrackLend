@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0F11">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TrackLend">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<title>Tracklend – Create account</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+(function(){var t='dark';try{t=localStorage.getItem('tracklend-theme')==='light'?'light':'dark'}catch(e){}
+document.documentElement.setAttribute('data-theme',t);
+var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F4F3EF':'#0E0F11')})();
+</script>
+<style>
+:root{--bg:#0E0F11;--card:#151619;--panel:#101114;--line:#232427;--text:#E7E6E2;--muted:#6F7278;--mint:#7CFF9B;--red:#FF6B6B;--red-rgb:255,107,107;--on-mint:#0E0F11;--logofill:#fff;color-scheme:dark;
+--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+:root[data-theme="light"]{--bg:#F4F3EF;--card:#FFFFFF;--panel:#F0EFEA;--line:#E0DED8;--text:#1A1B1E;--muted:#6B6E75;--mint:#8160EE;--red:#D13B3B;--red-rgb:209,59,59;--on-mint:#FFFFFF;--logofill:var(--mint);color-scheme:light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:'Space Grotesk',system-ui,sans-serif;font-size:15px}
+button,input{font:inherit;color:inherit}
+main{max-width:420px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;padding:calc(var(--sat) + 24px) calc(var(--sar) + 20px) calc(var(--sab) + 32px) calc(var(--sal) + 20px)}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:20px;letter-spacing:-.3px;margin-bottom:28px}
+.logoimg{height:20px;width:auto;display:block}
+.logomark{position:relative;display:block;line-height:0}
+.logomark .logoimg{visibility:hidden}
+:root[data-theme="light"] .logomark{filter:drop-shadow(.7px 0 0 #000) drop-shadow(-.7px 0 0 #000) drop-shadow(0 .7px 0 #000) drop-shadow(0 -.7px 0 #000)}
+.logomark::after{content:"";position:absolute;inset:0;background:var(--logofill);-webkit-mask:url(/logo.png) center/contain no-repeat;mask:url(/logo.png) center/contain no-repeat}
+h1{font-size:22px;margin:0 0 4px;font-weight:600;letter-spacing:-.3px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 20px}
+label{display:block;font-size:12px;color:var(--muted);margin:14px 0 6px}
+input{width:100%;min-height:48px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;outline:none;transition:border-color .12s}
+input:focus{border-color:var(--mint)}
+.rate-row{display:flex;align-items:center;gap:0}
+.rate-row input{border-radius:10px 0 0 10px;border-right:0}
+.rate-suffix{min-height:48px;padding:0 14px;background:var(--panel);border:1px solid var(--line);border-radius:0 10px 10px 0;display:flex;align-items:center;color:var(--muted);font-size:16px;user-select:none;white-space:nowrap}
+.hint{color:var(--muted);font-size:12px;margin-top:6px;line-height:1.5}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;transition:transform .1s;margin-top:22px}
+.btn:active{transform:scale(.98)}
+.btn.p{background:var(--mint);color:var(--on-mint);border-color:var(--mint);font-weight:600}
+.btn:disabled{opacity:.6}
+.err{color:var(--red);font-size:13px;margin-top:12px;min-height:18px}
+.foot{text-align:center;margin-top:20px;color:var(--muted);font-size:13px}
+.foot a{color:var(--mint);text-decoration:none}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="logo"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>
+  <h1>Create account</h1>
+  <p class="sub">Set up your personal loan tracker — your data is private and only visible to you.</p>
+
+  <form id="f" novalidate>
+    <label for="u">Username</label>
+    <input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. john or john@mybusiness">
+
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+
+    <label for="p2">Confirm password</label>
+    <input id="p2" name="password2" type="password" autocomplete="new-password" placeholder="Repeat password">
+
+    <label for="r">Your interest rate</label>
+    <div class="rate-row">
+      <input id="r" name="rate" type="number" inputmode="decimal" min="1" max="200" step="0.1" placeholder="e.g. 30" style="width:120px;flex:none">
+      <span class="rate-suffix">% flat per loan</span>
+    </div>
+    <div class="hint">This is what your app charges on each loan. You can change it later in Settings.<br>
+      Example: a R10 000 loan at <span id="rEx">30</span>% → repay <b id="rTotal">R13 000</b>.</div>
+
+    <button class="btn p" id="go" type="submit">Create account</button>
+  </form>
+  <div class="err" id="err" role="alert"></div>
+
+  <div class="foot">Already have an account? <a href="/login">Log in</a></div>
+</main>
+<script>
+const $  = s => document.querySelector(s);
+const err = m => { $('#err').textContent = m || ''; };
+
+// Live example update
+$('#r').addEventListener('input', () => {
+  const v = parseFloat($('#r').value);
+  if (!isNaN(v) && v > 0) {
+    $('#rEx').textContent = v;
+    $('#rTotal').textContent = 'R' + (10000 + 10000 * v / 100).toLocaleString('en-US');
+  }
+});
+
+$('#f').addEventListener('submit', async e => {
+  e.preventDefault(); err('');
+  const username  = $('#u').value.trim();
+  const password  = $('#p').value;
+  const password2 = $('#p2').value;
+  const rate      = parseFloat($('#r').value);
+  const go = $('#go'); go.disabled = true;
+
+  if (username.length < 3)              { err('Username must be at least 3 characters.'); go.disabled = false; return; }
+  if (password.length < 8)              { err('Password must be at least 8 characters.'); go.disabled = false; return; }
+  if (password !== password2)           { err('Passwords do not match.'); go.disabled = false; return; }
+  if (isNaN(rate) || rate < 1 || rate > 200) { err('Enter your interest rate (1–200%).'); go.disabled = false; return; }
+
+  try {
+    const r = await fetch('/api/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password, rate }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { err(j.error || 'Something went wrong (' + r.status + ')'); go.disabled = false; return; }
+    location.replace('/');
+  } catch (x) { err('Could not reach the server. Check your connection.'); go.disabled = false; }
+});
+</script>
+</body>
+</html>
