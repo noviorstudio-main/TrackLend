@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0F11">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<title>Tracklend - Admin</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+(function(){var t='dark';try{t=localStorage.getItem('tracklend-theme')==='light'?'light':'dark'}catch(e){}
+document.documentElement.setAttribute('data-theme',t)})();
+</script>
+<style>
+:root{--bg:#0E0F11;--card:#151619;--panel:#101114;--line:#232427;--text:#E7E6E2;--muted:#6F7278;--mint:#7CFF9B;--red:#FF6B6B;--on-mint:#0E0F11;color-scheme:dark;
+--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+:root[data-theme="light"]{--bg:#F4F3EF;--card:#FFFFFF;--panel:#F0EFEA;--line:#E0DED8;--text:#1A1B1E;--muted:#6B6E75;--mint:#8160EE;--red:#D13B3B;--on-mint:#FFFFFF;color-scheme:light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:'Space Grotesk',system-ui,sans-serif;font-size:15px}
+button,input{font:inherit;color:inherit}
+main{max-width:720px;margin:0 auto;padding:calc(var(--sat) + 18px) 16px calc(var(--sab) + 32px)}
+.top{display:flex;justify-content:space-between;align-items:center;min-height:44px}
+.link{background:none;border:0;color:var(--muted);cursor:pointer;min-height:44px;padding:0;font-size:14px}
+h1{font-size:22px;margin:4px 0 4px;font-weight:600}
+.sub{color:var(--muted);font-size:13px;margin:0 0 14px;line-height:1.5}
+.stats{display:flex;gap:8px;margin-bottom:12px}
+.stat{flex:1;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.stat b{display:block;font-size:20px}.stat span{color:var(--muted);font-size:12px}
+input{width:100%;min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;outline:none}
+input:focus{border-color:var(--mint)}
+.tabs{display:flex;gap:6px;margin:12px 0}
+.chip{flex:none;min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--muted);cursor:pointer}
+.chip.on{background:var(--mint);color:var(--on-mint);border-color:var(--mint);font-weight:600}
+.u{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.u.locked{border-color:var(--red)}
+.uh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.nm{font-weight:600;word-break:break-all}
+.badge{font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;border:1px solid;flex:none}
+.b-active{color:var(--mint);border-color:var(--mint)}.b-locked{color:var(--red);border-color:var(--red)}
+.meta{color:var(--muted);font-size:12px;margin-top:6px;line-height:1.6;word-break:break-all}
+.row{display:flex;gap:8px;margin-top:10px}
+.btn{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer;font-weight:500}
+.btn.lock{color:var(--red);border-color:var(--red)}
+.btn.unlock{background:var(--mint);color:var(--on-mint);border-color:var(--mint);font-weight:600}
+.btn.sm{flex:none;padding:0 14px}
+.note{margin-top:10px}
+.note input{min-height:40px;font-size:14px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 24px);background:var(--panel);border:1px solid var(--mint);padding:10px 16px;border-radius:10px;display:none;max-width:90%;font-size:14px}
+.empty{text-align:center;color:var(--muted);padding:30px;border:1px dashed var(--line);border-radius:12px}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><button class="link" id="back">&larr; Back to app</button></div>
+  <h1>Admin</h1>
+  <p class="sub">Lock a user who hasn't paid and unlock them when they have. Locking never deletes anything: their customers, loans and payments stay saved and come back the moment you unlock.</p>
+  <div class="stats"><div class="stat"><b id="nAll">0</b><span>Users</span></div><div class="stat"><b id="nAct">0</b><span>Active</span></div><div class="stat"><b id="nLock">0</b><span>Locked</span></div></div>
+  <input id="q" type="search" placeholder="Search username or billing email" autocomplete="off">
+  <div class="tabs" id="tabs"></div>
+  <div id="list"></div>
+</main>
+<div id="toast"></div>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let users = [], filter = 'all', q = '';
+const toast = m => { const t = $('#toast'); t.textContent = m; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2400); };
+const when = iso => iso ? new Date(iso).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' }) : 'never';
+async function api(url, body) {
+  const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) { location.href = '/'; return new Promise(() => {}); }
+  if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
+  return j;
+}
+async function load() { users = await api('/api/admin/users'); draw(); }
+function draw() {
+  const act = users.filter(u => u.access !== 'locked').length;
+  $('#nAll').textContent = users.length; $('#nAct').textContent = act; $('#nLock').textContent = users.length - act;
+  $('#tabs').innerHTML = [['all', 'All'], ['active', 'Active'], ['locked', 'Locked']].map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
+  const s = q.toLowerCase();
+  const list = users.filter(u => (filter === 'all' || (filter === 'locked') === (u.access === 'locked')) && (!s || u.username.toLowerCase().includes(s) || u.billingEmail.toLowerCase().includes(s)));
+  $('#list').innerHTML = list.length ? list.map(u => `<div class="u ${u.access === 'locked' ? 'locked' : ''}">
+    <div class="uh"><span class="nm">${esc(u.username)}${u.isOwner ? ' (you)' : ''}</span><span class="badge ${u.access === 'locked' ? 'b-locked' : 'b-active'}">${u.access === 'locked' ? 'Locked' : 'Active'}</span></div>
+    <div class="meta">Billing email: ${u.billingEmail ? esc(u.billingEmail) : 'not entered yet'}<br>Joined ${when(u.createdAt)} &middot; Last saved ${when(u.lastActive)}${u.access === 'locked' ? ' &middot; Locked ' + when(u.lockedAt) : ''}</div>
+    ${u.isOwner ? '' : `<div class="note row"><input data-note="${u.id}" value="${esc(u.note)}" placeholder="Note (e.g. paid Dec, owes Nov)" maxlength="300"><button class="btn sm" data-save="${u.id}">Save</button></div>
+    <div class="row">${u.access === 'locked' ? `<button class="btn unlock" data-go="${u.id}" data-to="active">Unlock access</button>` : `<button class="btn lock" data-go="${u.id}" data-to="locked">Lock access</button>`}</div>`}
+  </div>`).join('') : '<div class="empty">No users match.</div>';
+}
+document.addEventListener('click', async e => {
+  const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; draw(); return; }
+  const g = e.target.closest('[data-go]');
+  if (g) {
+    const u = users.find(x => x.id === g.dataset.go), to = g.dataset.to;
+    if (to === 'locked' && !confirm('Lock ' + u.username + '? They will be logged out of their data until you unlock them. Nothing is deleted.')) return;
+    g.disabled = true;
+    try { await api('/api/admin/users/' + u.id + '/access', { access: to }); toast(u.username + (to === 'locked' ? ' locked' : ' unlocked')); await load(); }
+    catch (x) { toast(x.message); g.disabled = false; }
+    return;
+  }
+  const sv = e.target.closest('[data-save]');
+  if (sv) {
+    const id = sv.dataset.save, inp = document.querySelector(`[data-note="${id}"]`);
+    try { await api('/api/admin/users/' + id + '/note', { note: inp.value }); users.find(x => x.id === id).note = inp.value; toast('Note saved'); } catch (x) { toast(x.message); }
+  }
+});
+$('#q').addEventListener('input', e => { q = e.target.value.trim(); draw(); });
+$('#back').onclick = () => location.href = '/';
+load().catch(x => toast(x.message));
+</script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E0F11">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<title>Tracklend - Billing</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+(function(){var t='dark';try{t=localStorage.getItem('tracklend-theme')==='light'?'light':'dark'}catch(e){}
+document.documentElement.setAttribute('data-theme',t);
+var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F4F3EF':'#0E0F11')})();
+</script>
+<style>
+:root{--bg:#0E0F11;--card:#151619;--panel:#101114;--line:#232427;--text:#E7E6E2;--muted:#6F7278;--mint:#7CFF9B;--red:#FF6B6B;--on-mint:#0E0F11;color-scheme:dark;
+--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+:root[data-theme="light"]{--bg:#F4F3EF;--card:#FFFFFF;--panel:#F0EFEA;--line:#E0DED8;--text:#1A1B1E;--muted:#6B6E75;--mint:#8160EE;--red:#D13B3B;--on-mint:#FFFFFF;color-scheme:light}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:'Space Grotesk',system-ui,sans-serif;font-size:15px}
+button,input{font:inherit;color:inherit}
+main{max-width:480px;margin:0 auto;padding:calc(var(--sat) + 18px) calc(var(--sar) + 16px) calc(var(--sab) + 32px) calc(var(--sal) + 16px)}
+.top{display:flex;align-items:center;justify-content:space-between;min-height:44px;margin-bottom:12px}
+.link{background:none;border:0;color:var(--muted);cursor:pointer;min-height:44px;padding:0;font-size:14px}
+h1{font-size:22px;margin:4px 0 14px;font-weight:600;letter-spacing:-.3px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+.kv span:first-child{color:var(--muted)}
+.badge{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:99px;border:1px solid var(--line)}
+.b-active{color:var(--mint);border-color:var(--mint)}
+.b-locked{color:var(--red);border-color:var(--red)}
+.banner{border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:14px;line-height:1.5;border:1px solid var(--line);background:var(--panel)}
+.banner.warn{border-color:var(--red)}
+.banner.ok{border-color:var(--mint)}
+label{display:block;font-size:12px;color:var(--muted);margin:4px 0 6px}
+input{width:100%;min-height:48px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;outline:none}
+input:focus{border-color:var(--mint)}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;margin-top:12px}
+.btn.p{background:var(--mint);color:var(--on-mint);border-color:var(--mint);font-weight:600}
+.btn:disabled{opacity:.6}
+.hint{color:var(--muted);font-size:12px;margin-top:8px;line-height:1.5}
+.err{color:var(--red);font-size:13px;min-height:18px;margin-top:8px}
+#checkout{margin-top:6px;min-height:120px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><button class="link" id="back" type="button">&larr; Back to app</button><button class="link" id="out" type="button">Log out</button></div>
+  <h1>Billing</h1>
+
+  <div id="lockedBanner" class="banner warn" hidden>Your Tracklend subscription is inactive. Your data is safe and untouched. Pay below and your access is switched back on.</div>
+  <div id="paidBanner" class="banner ok" hidden>Payment received, thank you. Access is switched on as soon as your payment is confirmed. Tap &ldquo;Check my access&rdquo; in a moment.</div>
+
+  <div class="card">
+    <div class="kv"><span>Account</span><span id="user">&hellip;</span></div>
+    <div class="kv"><span>Status</span><span id="status" class="badge">&hellip;</span></div>
+  </div>
+  <button class="btn" id="check" type="button">Check my access</button>
+
+  <div id="pay" hidden>
+    <h1 style="margin-top:24px">Monthly subscription</h1>
+    <div class="card">
+      <label for="em">Email you will pay with</label>
+      <input id="em" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+      <div class="hint">We use this email to match your payment to your account, so please pay with this same address.</div>
+      <button class="btn p" id="go" type="button">Continue to payment</button>
+      <div class="err" id="err" role="alert"></div>
+    </div>
+    <div id="checkout"></div>
+  </div>
+  <div id="nosetup" class="hint" hidden>Payments are not switched on yet. Please contact the owner.</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const params = new URLSearchParams(location.search);
+let info = null;
+
+async function load() {
+  const r = await fetch('/api/billing', { cache: 'no-store' });
+  if (r.status === 401) { location.replace('/login'); return; }
+  info = await r.json();
+  $('#user').textContent = info.username;
+  const st = $('#status');
+  const locked = info.access === 'locked' && !info.isOwner;
+  st.textContent = locked ? 'Locked' : 'Active';
+  st.className = 'badge ' + (locked ? 'b-locked' : 'b-active');
+  $('#lockedBanner').hidden = !locked;
+  $('#paidBanner').hidden = !params.has('paid');
+  $('#em').value = info.billingEmail || '';
+  if (!info.planId) { $('#nosetup').hidden = false; $('#pay').hidden = true; }
+  else $('#pay').hidden = false;
+  return !locked;
+}
+
+$('#back').onclick = () => location.href = '/';
+$('#out').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/login?out=1'; };
+$('#check').onclick = async () => {
+  const b = $('#check'); b.disabled = true;
+  const ok = await load();
+  b.disabled = false;
+  if (ok) location.replace('/');
+  else b.textContent = 'Still locked. Check again shortly';
+};
+
+function mountCheckout(email) {
+  const host = $('#checkout'); host.innerHTML = '';
+  const d = document.createElement('div');
+  d.setAttribute('data-whop-checkout-plan-id', info.planId);
+  d.setAttribute('data-whop-checkout-prefill-email', email);
+  d.setAttribute('data-whop-checkout-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  d.setAttribute('data-whop-checkout-return-url', location.origin + '/billing?paid=1');
+  d.setAttribute('data-whop-checkout-on-complete', 'onCheckoutComplete');
+  host.appendChild(d);
+  // Load Whop's script after the checkout element exists so it finds it
+  document.querySelectorAll('script[data-whop-loader]').forEach(n => n.remove());
+  const s = document.createElement('script');
+  s.src = 'https://js.whop.com/static/checkout/loader.js'; s.async = true; s.setAttribute('data-whop-loader', '1');
+  document.head.appendChild(s);
+  host.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+window.onCheckoutComplete = () => { $('#paidBanner').hidden = false; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+$('#go').onclick = async () => {
+  const err = $('#err'); err.textContent = '';
+  const email = $('#em').value.trim();
+  const b = $('#go'); b.disabled = true;
+  try {
+    const r = await fetch('/api/billing/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Could not save your email');
+    mountCheckout(j.email);
+  } catch (x) { err.textContent = x.message; }
+  b.disabled = false;
+};
+
+load();
+</script>
+</body>
+</html>
