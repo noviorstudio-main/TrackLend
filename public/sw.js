@@ -1,5 +1,5 @@
 // TrackLend service worker: caches the app shell only. Loan data (/api/*) is never cached.
-const CACHE = 'tracklend-shell-v1';
+const CACHE = 'tracklend-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', e => {
@@ -21,9 +21,11 @@ self.addEventListener('fetch', e => {
 
   // Pages: network first so updates arrive immediately, cached copy if offline
   if (req.mode === 'navigate') {
+    // Billing and admin pages are never cached
+    if (url.pathname === '/billing' || url.pathname === '/admin') return;
     e.respondWith(
       fetch(req).then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); }
+        if (res.ok && url.pathname === '/' && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then(c => c.put('/', copy)); }
         return res;
       }).catch(() => caches.match('/'))
     );
