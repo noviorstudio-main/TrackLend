@@ -11,6 +11,8 @@ const {
   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN,
   APP_USER = 'admin', APP_PASSWORD,   // owner's bootstrap credentials
   SESSION_SECRET, APP_ORIGIN,
+  WHOP_PLAN_ID,            // plan_XXXXXXXXX from Whop > Checkout Links > Details
+  NEW_USERS_LOCKED,        // set to 1 to make new signups start locked until you unlock them
 } = process.env;
 
 if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN || !APP_PASSWORD) {
@@ -125,6 +127,15 @@ await db.execute(`CREATE TABLE IF NOT EXISTS proofs (
 await db.execute('CREATE INDEX IF NOT EXISTS proofs_payment ON proofs (payment_id)');
 await db.execute('CREATE INDEX IF NOT EXISTS proofs_user    ON proofs (user_id)');
 
+// Billing / access columns (added safely to existing databases; no data is touched)
+const uCols = await columnNames('users');
+for (const [col, ddl] of [
+  ['access',        "ALTER TABLE users ADD COLUMN access TEXT NOT NULL DEFAULT 'active'"],
+  ['locked_at',     'ALTER TABLE users ADD COLUMN locked_at TEXT'],
+  ['admin_note',    'ALTER TABLE users ADD COLUMN admin_note TEXT'],
+  ['billing_email', 'ALTER TABLE users ADD COLUMN billing_email TEXT'],
+]) if (!uCols.includes(col)) await db.execute(ddl);
+
 /* ---- seed the owner account from env vars if it doesn't exist yet ---- */
 const ownerExists = await db.execute({
   sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE',
@@ -145,6 +156,8 @@ if (!ownerExists.rows.length) {
   });
   console.log(`Owner account "${APP_USER}" created. Legacy data migrated: ${legacyData !== 'null' ? 'yes' : 'no'}`);
 }
+
+const OWNER_ID = String((await db.execute({ sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE', args: [APP_USER] })).rows[0].id);
 
 const app = express();
 app.disable('x-powered-by');
@@ -253,8 +266,8 @@ app.post('/api/signup', small, h(async (req, res) => {
   const uid = crypto.randomUUID();
   const rateDecimal = r / 100;
   await db.execute({
-    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at) VALUES (?, ?, ?, ?, ?)',
-    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString()],
+    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at, access, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString(), NEW_USERS_LOCKED === '1' ? 'locked' : 'active', NEW_USERS_LOCKED === '1' ? new Date().toISOString() : null],
   });
   await db.execute({
     sql: 'INSERT INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
@@ -323,6 +336,36 @@ app.use((req, res, next) => {
   res.redirect('/login');
 });
 
+/* ============ LOCK GATE ============
+   Locked users can still log in, see /billing and pay. Everything else is refused.
+   Nothing is ever deleted when a user is locked: their data waits in the database. */
+const userCache = new Map(); // uid -> { u, t }
+const getUser = async uid => {
+  const hit = userCache.get(uid);
+  if (hit && Date.now() - hit.t < 10_000) return hit.u;
+  const { rows } = await db.execute({ sql: 'SELECT id, username, access, billing_email FROM users WHERE id = ?', args: [uid] });
+  const u = rows[0] ? { id: String(rows[0].id), username: rows[0].username, access: rows[0].access, billingEmail: rows[0].billing_email || '' } : null;
+  userCache.set(uid, { u, t: Date.now() });
+  return u;
+};
+const dropCache = uid => userCache.delete(uid);
+const LOCK_OK = p => p === '/billing' || p === '/billing.html' || p.startsWith('/api/billing') || p === '/api/me'
+  || p === '/api/logout' || p === '/sw.js' || p === '/logo.png' || p === '/manifest.webmanifest' || p.startsWith('/icons/');
+
+app.use(h(async (req, res, next) => {
+  const uid = sessionUid(req);
+  if (!uid) return next();
+  const u = await getUser(uid);
+  if (!u) { res.clearCookie('tl_session', { path: '/' }); return req.path.startsWith('/api/') ? res.status(401).json({ error: 'Login required' }) : res.redirect('/login'); }
+  req.user = u;
+  req.isOwner = u.id === OWNER_ID;
+  if (u.access !== 'locked' || req.isOwner || LOCK_OK(req.path)) return next();
+  if (req.path.startsWith('/api/')) return res.status(402).json({ error: 'Your subscription is inactive. Renew to continue.', code: 'locked' });
+  res.redirect('/billing');
+}));
+
+const ownerOnly = (req, res, next) => req.isOwner ? next() : res.status(403).json({ error: 'Not allowed' });
+
 app.use(express.json({ limit: '10mb' }));
 
 /* ============ AUTHENTICATED ROUTES ============ */
@@ -332,7 +375,7 @@ app.get('/api/me', h(async (req, res) => {
   const uid = sessionUid(req);
   const { rows } = await db.execute({ sql: 'SELECT username, rate FROM users WHERE id = ?', args: [uid] });
   if (!rows.length) return res.status(401).json({ error: 'Login required' });
-  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate) });
+  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.access, isOwner: req.isOwner });
 }));
 
 // Update interest rate
@@ -539,6 +582,59 @@ app.put('/api/data', h(async (req, res) => {
       : { sql: 'DELETE FROM proofs WHERE user_id = ? AND created_at < ?', args: [uid, cutoff] });
   } catch (e) { console.error('Proof cleanup failed:', e.message); }
   res.json({ version: base + 1 });
+}));
+
+/* ---- billing (reachable even when locked) ---- */
+app.get('/billing', (req, res) => res.set('Cache-Control', 'no-store').sendFile('billing.html', { root: path.resolve('public') }));
+
+app.get('/api/billing', h(async (req, res) => {
+  dropCache(req.user.id);
+  const u = await getUser(req.user.id);
+  res.set('Cache-Control', 'no-store').json({ access: u.access, isOwner: req.isOwner, username: u.username, billingEmail: u.billingEmail, planId: WHOP_PLAN_ID || null });
+}));
+
+app.post('/api/billing/email', small, h(async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  await db.execute({ sql: 'UPDATE users SET billing_email = ? WHERE id = ?', args: [email, req.user.id] });
+  dropCache(req.user.id);
+  res.json({ ok: true, email });
+}));
+
+/* ---- admin (owner only) ---- */
+app.use((req, res, next) => req.path === '/admin.html' ? res.redirect('/admin') : next());
+app.get('/admin', (req, res) => {
+  if (!req.isOwner) return res.redirect('/');
+  res.set('Cache-Control', 'no-store').sendFile('admin.html', { root: path.resolve('public') });
+});
+
+app.get('/api/admin/users', ownerOnly, h(async (req, res) => {
+  const { rows } = await db.execute(`SELECT u.id, u.username, u.billing_email, u.access, u.locked_at, u.admin_note, u.created_at, s.updated_at AS last_active
+    FROM users u LEFT JOIN app_state s ON s.user_id = u.id ORDER BY u.created_at DESC`);
+  res.set('Cache-Control', 'no-store').json(rows.map(r => ({
+    id: String(r.id), username: r.username, billingEmail: r.billing_email || '', access: r.access,
+    lockedAt: r.locked_at, note: r.admin_note || '', createdAt: r.created_at, lastActive: r.last_active, isOwner: String(r.id) === OWNER_ID,
+  })));
+}));
+
+app.post('/api/admin/users/:id/access', ownerOnly, small, h(async (req, res) => {
+  const { id } = req.params;
+  const access = req.body?.access;
+  if (access !== 'active' && access !== 'locked') return res.status(400).json({ error: 'Invalid access value' });
+  if (id === OWNER_ID) return res.status(400).json({ error: 'You cannot lock your own account.' });
+  const r = await db.execute({
+    sql: 'UPDATE users SET access = ?, locked_at = ? WHERE id = ?',
+    args: [access, access === 'locked' ? new Date().toISOString() : null, id],
+  });
+  if (!r.rowsAffected) return res.status(404).json({ error: 'User not found' });
+  dropCache(id);
+  res.json({ ok: true, access });
+}));
+
+app.post('/api/admin/users/:id/note', ownerOnly, small, h(async (req, res) => {
+  const note = String(req.body?.note ?? '').slice(0, 300);
+  await db.execute({ sql: 'UPDATE users SET admin_note = ? WHERE id = ?', args: [note, req.params.id] });
+  res.json({ ok: true });
 }));
 
 app.get('/sw.js', (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
