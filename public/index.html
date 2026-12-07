@@ -184,7 +184,8 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 'use strict';
 /* ============ USER CONFIG (rate is loaded from /api/me at startup) ============ */
 let RATE = 0.40;         // decimal, e.g. 0.30 for 30%
-let CURRENT_USER = '';   // username, shown in More tab
+let CURRENT_USER = '';
+let IS_OWNER = false;   // true only for the owner account (shows the Admin button)   // username, shown in More tab
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const Store = {
   KEY: 'tracklend.v1',
@@ -197,10 +198,13 @@ const Store = {
       fetch('/api/data', { cache: 'no-store' }),
     ]);
     if (meRes.status === 401 || r.status === 401) { location.href = '/login'; return new Promise(() => {}); }
+    if (r.status === 402) { location.replace('/billing'); return new Promise(() => {}); }
     if (meRes.ok) {
       const me = await meRes.json();
       RATE = Number(me.rate) || 0.40;
       CURRENT_USER = me.username || '';
+      IS_OWNER = !!me.isOwner;
+      if (me.access === 'locked' && !me.isOwner) { location.replace('/billing'); return new Promise(() => {}); }
     }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const j = await r.json();
@@ -229,6 +233,7 @@ const Store = {
         headers: { 'Content-Type': 'application/json', 'If-Match': String(this.version) },
         body: JSON.stringify(this.data)
       });
+      if (r.status === 402) { location.replace('/billing'); return; }
       if (r.status === 401) { toast('Your login expired. Reload and log in again, then redo your last change.'); return; }
       if (r.status === 409) { this.ready = false; toast('Changed on another device. Reload the page.'); return; }
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -662,6 +667,8 @@ function vMore() {
   <div class="err" id="rateErr" style="display:none;margin-top:6px"></div></div>
   <h2>Appearance</h2>
   <div class="list">${themeBtn}</div>
+  <h2>Billing</h2>
+  <div class="list"><button class="btn p block" data-act="billing">Billing &amp; subscription</button>${IS_OWNER ? '<button class="btn block" data-act="admin">Admin: manage users</button>' : ''}</div>
   <h2>Security</h2>
   <div id="biosec">${bioHtml()}</div>
   <h2>Export &amp; backup</h2>
@@ -886,6 +893,8 @@ document.addEventListener('click', e => {
       if (S.search || S.q) { S.search = false; S.q = ''; render(); }
       else { S.search = true; render(); const el = $('#search'); if (el) el.focus(); }
       break;
+    case 'billing': location.href = '/billing'; break;
+    case 'admin': location.href = '/admin'; break;
     case 'bio-enable': enableBio(); break;
     case 'bio-remove': openSheet('Remove biometric logins', `<p style="color:var(--muted);line-height:1.5">Confirm it\u2019s you to remove biometric login from every device. You can still log in with your password.</p><div class="actions"><button class="btn" data-act="close">Cancel</button><button class="btn d" data-act="bio-remove-go">Verify &amp; remove</button></div><div class="hint" style="text-align:center"><a href="#" data-act="bio-remove-pw" style="color:var(--mint)">Use my password instead</a></div>`); break;
     case 'bio-remove-go': removeBio(); break;
