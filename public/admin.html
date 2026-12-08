@@ -54,8 +54,8 @@ input:focus{border-color:var(--mint)}
   <div class="top"><button class="link" id="back">&larr; Back to app</button></div>
   <h1>Admin</h1>
   <p class="sub">Lock a user who hasn't paid and unlock them when they have. Locking never deletes anything: their customers, loans and payments stay saved and come back the moment you unlock.</p>
-  <div class="stats"><div class="stat"><b id="nAll">0</b><span>Users</span></div><div class="stat"><b id="nAct">0</b><span>Active</span></div><div class="stat"><b id="nLock">0</b><span>Locked</span></div></div>
-  <input id="q" type="search" placeholder="Search username or billing email" autocomplete="off">
+  <div class="stats"><div class="stat"><b id="nAll">0</b><span>Users</span></div><div class="stat"><b id="nTrial">0</b><span>Trial</span></div><div class="stat"><b id="nAct">0</b><span>Paid</span></div><div class="stat"><b id="nLock">0</b><span>Locked</span></div></div>
+  <input id="q" type="search" placeholder="Search username" autocomplete="off">
   <div class="tabs" id="tabs"></div>
   <div id="list"></div>
 </main>
@@ -74,18 +74,29 @@ async function api(url, body) {
   return j;
 }
 async function load() { users = await api('/api/admin/users'); draw(); }
+const state = u => {
+  if (u.access === 'locked') return { k: 'locked', label: 'Locked' };
+  if (u.access === 'trial') {
+    const ms = Date.parse(u.trialEndsAt) - Date.now();
+    return ms <= 0 ? { k: 'locked', label: 'Trial ended' } : { k: 'trial', label: 'Trial: ' + Math.ceil(ms / 86400000) + 'd left' };
+  }
+  return { k: 'active', label: 'Paid' };
+};
 function draw() {
-  const act = users.filter(u => u.access !== 'locked').length;
-  $('#nAll').textContent = users.length; $('#nAct').textContent = act; $('#nLock').textContent = users.length - act;
-  $('#tabs').innerHTML = [['all', 'All'], ['active', 'Active'], ['locked', 'Locked']].map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
+  const st = users.map(u => state(u).k);
+  $('#nAll').textContent = users.length;
+  $('#nTrial').textContent = st.filter(k => k === 'trial').length;
+  $('#nAct').textContent = st.filter(k => k === 'active').length;
+  $('#nLock').textContent = st.filter(k => k === 'locked').length;
+  $('#tabs').innerHTML = [['all', 'All'], ['trial', 'Trial'], ['active', 'Paid'], ['locked', 'Locked']].map(([k, l]) => `<button class="chip ${filter === k ? 'on' : ''}" data-f="${k}">${l}</button>`).join('');
   const s = q.toLowerCase();
-  const list = users.filter(u => (filter === 'all' || (filter === 'locked') === (u.access === 'locked')) && (!s || u.username.toLowerCase().includes(s) || u.billingEmail.toLowerCase().includes(s)));
-  $('#list').innerHTML = list.length ? list.map(u => `<div class="u ${u.access === 'locked' ? 'locked' : ''}">
-    <div class="uh"><span class="nm">${esc(u.username)}${u.isOwner ? ' (you)' : ''}</span><span class="badge ${u.access === 'locked' ? 'b-locked' : 'b-active'}">${u.access === 'locked' ? 'Locked' : 'Active'}</span></div>
-    <div class="meta">Billing email: ${u.billingEmail ? esc(u.billingEmail) : 'not entered yet'}<br>Joined ${when(u.createdAt)} &middot; Last saved ${when(u.lastActive)}${u.access === 'locked' ? ' &middot; Locked ' + when(u.lockedAt) : ''}</div>
+  const list = users.filter(u => (filter === 'all' || state(u).k === filter) && (!s || u.username.toLowerCase().includes(s)));
+  $('#list').innerHTML = list.length ? list.map(u => { const t = state(u); return `<div class="u ${t.k === 'locked' ? 'locked' : ''}">
+    <div class="uh"><span class="nm">${esc(u.username)}${u.isOwner ? ' (you)' : ''}</span><span class="badge ${t.k === 'locked' ? 'b-locked' : 'b-active'}">${t.label}</span></div>
+    <div class="meta">Joined ${when(u.createdAt)} &middot; Last saved ${when(u.lastActive)}${u.access === 'locked' ? ' &middot; Locked ' + when(u.lockedAt) : ''}</div>
     ${u.isOwner ? '' : `<div class="note row"><input data-note="${u.id}" value="${esc(u.note)}" placeholder="Note (e.g. paid Dec, owes Nov)" maxlength="300"><button class="btn sm" data-save="${u.id}">Save</button></div>
-    <div class="row">${u.access === 'locked' ? `<button class="btn unlock" data-go="${u.id}" data-to="active">Unlock access</button>` : `<button class="btn lock" data-go="${u.id}" data-to="locked">Lock access</button>`}</div>`}
-  </div>`).join('') : '<div class="empty">No users match.</div>';
+    <div class="row">${t.k !== 'active' ? `<button class="btn unlock" data-go="${u.id}" data-to="active">${t.k === 'trial' ? 'Mark as paid' : 'Unlock access'}</button>` : ''}${u.access !== 'locked' ? `<button class="btn lock" data-go="${u.id}" data-to="locked">Lock access</button>` : ''}</div>`}
+  </div>`; }).join('') : '<div class="empty">No users match.</div>';
 }
 document.addEventListener('click', async e => {
   const f = e.target.closest('[data-f]'); if (f) { filter = f.dataset.f; draw(); return; }
