@@ -71,6 +71,7 @@ input:focus{border-color:var(--mint)}
       <div class="err" id="err" role="alert"></div>
     </div>
     <div id="checkout"></div>
+    <button class="btn" id="hosted" type="button" hidden>Open checkout in a new tab</button>
   </div>
   <div id="nosetup" class="hint" hidden>Payments are not switched on yet. Please contact the owner.</div>
 </main>
@@ -91,6 +92,7 @@ async function load() {
   $('#lockedBanner').hidden = !locked;
   $('#paidBanner').hidden = !params.has('paid');
   $('#em').value = info.billingEmail || '';
+  $('#hosted').hidden = !info.checkoutUrl;
   if (!info.planId) { $('#nosetup').hidden = false; $('#pay').hidden = true; }
   else $('#pay').hidden = false;
   return !locked;
@@ -109,11 +111,9 @@ $('#check').onclick = async () => {
 function mountCheckout(email) {
   const host = $('#checkout'); host.innerHTML = '';
   const d = document.createElement('div');
+  // Minimal embed on purpose: plan id + theme only
   d.setAttribute('data-whop-checkout-plan-id', info.planId);
-  d.setAttribute('data-whop-checkout-prefill-email', email);
   d.setAttribute('data-whop-checkout-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-  d.setAttribute('data-whop-checkout-return-url', location.origin + '/billing?paid=1');
-  d.setAttribute('data-whop-checkout-on-complete', 'onCheckoutComplete');
   host.appendChild(d);
   // Load Whop's script after the checkout element exists so it finds it
   document.querySelectorAll('script[data-whop-loader]').forEach(n => n.remove());
@@ -123,6 +123,8 @@ function mountCheckout(email) {
   host.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 window.onCheckoutComplete = () => { $('#paidBanner').hidden = false; window.scrollTo({ top: 0, behavior: 'smooth' }); };
+
+$('#hosted').onclick = () => window.open(info.checkoutUrl, '_blank', 'noopener');
 
 $('#go').onclick = async () => {
   const err = $('#err'); err.textContent = '';
