@@ -11,9 +11,7 @@ const {
   TURSO_DATABASE_URL, TURSO_AUTH_TOKEN,
   APP_USER = 'admin', APP_PASSWORD,   // owner's bootstrap credentials
   SESSION_SECRET, APP_ORIGIN,
-  WHOP_PLAN_ID,            // plan_XXXXXXXXX from Whop > Checkout Links > Details
-  WHOP_CHECKOUT_URL,       // optional: your hosted Whop checkout link, used for the "open in new tab" button
-  NEW_USERS_LOCKED,        // set to 1 to make new signups start locked until you unlock them
+  WHOP_CHECKOUT_URL,       // your hosted Whop checkout link; the Billing page sends customers here to pay
 } = process.env;
 
 if (!TURSO_DATABASE_URL || !TURSO_AUTH_TOKEN || !APP_PASSWORD) {
@@ -133,6 +131,7 @@ const uCols = await columnNames('users');
 for (const [col, ddl] of [
   ['access',        "ALTER TABLE users ADD COLUMN access TEXT NOT NULL DEFAULT 'active'"],
   ['locked_at',     'ALTER TABLE users ADD COLUMN locked_at TEXT'],
+  ['trial_ends_at', 'ALTER TABLE users ADD COLUMN trial_ends_at TEXT'],
   ['admin_note',    'ALTER TABLE users ADD COLUMN admin_note TEXT'],
   ['billing_email', 'ALTER TABLE users ADD COLUMN billing_email TEXT'],
 ]) if (!uCols.includes(col)) await db.execute(ddl);
@@ -267,8 +266,8 @@ app.post('/api/signup', small, h(async (req, res) => {
   const uid = crypto.randomUUID();
   const rateDecimal = r / 100;
   await db.execute({
-    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at, access, locked_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString(), NEW_USERS_LOCKED === '1' ? 'locked' : 'active', NEW_USERS_LOCKED === '1' ? new Date().toISOString() : null],
+    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at, access, trial_ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString(), 'trial', new Date(Date.now() + TRIAL_DAYS * 86400_000).toISOString()],
   });
   await db.execute({
     sql: 'INSERT INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
@@ -340,12 +339,21 @@ app.use((req, res, next) => {
 /* ============ LOCK GATE ============
    Locked users can still log in, see /billing and pay. Everything else is refused.
    Nothing is ever deleted when a user is locked: their data waits in the database. */
+const TRIAL_DAYS = 7;
 const userCache = new Map(); // uid -> { u, t }
 const getUser = async uid => {
   const hit = userCache.get(uid);
   if (hit && Date.now() - hit.t < 10_000) return hit.u;
-  const { rows } = await db.execute({ sql: 'SELECT id, username, access, billing_email FROM users WHERE id = ?', args: [uid] });
-  const u = rows[0] ? { id: String(rows[0].id), username: rows[0].username, access: rows[0].access, billingEmail: rows[0].billing_email || '' } : null;
+  const { rows } = await db.execute({ sql: 'SELECT id, username, access, trial_ends_at FROM users WHERE id = ?', args: [uid] });
+  const r0 = rows[0];
+  // access: 'trial' (7 days from signup), 'active' (paid / unlocked by you), 'locked' (locked by you).
+  // A trial that has run out counts as locked. Existing customers stay 'active'.
+  const u = r0 ? { id: String(r0.id), username: r0.username, access: r0.access, trialEndsAt: r0.trial_ends_at || null } : null;
+  if (u) {
+    u.trialExpired = u.access === 'trial' && !!u.trialEndsAt && Date.parse(u.trialEndsAt) <= Date.now();
+    u.locked = u.access === 'locked' || u.trialExpired;
+    u.daysLeft = u.access === 'trial' && u.trialEndsAt && !u.trialExpired ? Math.max(1, Math.ceil((Date.parse(u.trialEndsAt) - Date.now()) / 86400_000)) : 0;
+  }
   userCache.set(uid, { u, t: Date.now() });
   return u;
 };
@@ -360,7 +368,7 @@ app.use(h(async (req, res, next) => {
   if (!u) { res.clearCookie('tl_session', { path: '/' }); return req.path.startsWith('/api/') ? res.status(401).json({ error: 'Login required' }) : res.redirect('/login'); }
   req.user = u;
   req.isOwner = u.id === OWNER_ID;
-  if (u.access !== 'locked' || req.isOwner || LOCK_OK(req.path)) return next();
+  if (!u.locked || req.isOwner || LOCK_OK(req.path)) return next();
   if (req.path.startsWith('/api/')) return res.status(402).json({ error: 'Your subscription is inactive. Renew to continue.', code: 'locked' });
   res.redirect('/billing');
 }));
@@ -376,7 +384,7 @@ app.get('/api/me', h(async (req, res) => {
   const uid = sessionUid(req);
   const { rows } = await db.execute({ sql: 'SELECT username, rate FROM users WHERE id = ?', args: [uid] });
   if (!rows.length) return res.status(401).json({ error: 'Login required' });
-  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.access, isOwner: req.isOwner });
+  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.locked ? 'locked' : req.user.access, isOwner: req.isOwner });
 }));
 
 // Update interest rate
@@ -591,15 +599,10 @@ app.get('/billing', (req, res) => res.set('Cache-Control', 'no-store').sendFile(
 app.get('/api/billing', h(async (req, res) => {
   dropCache(req.user.id);
   const u = await getUser(req.user.id);
-  res.set('Cache-Control', 'no-store').json({ access: u.access, isOwner: req.isOwner, username: u.username, billingEmail: u.billingEmail, planId: WHOP_PLAN_ID || null, checkoutUrl: WHOP_CHECKOUT_URL || null });
-}));
-
-app.post('/api/billing/email', small, h(async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
-  if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
-  await db.execute({ sql: 'UPDATE users SET billing_email = ? WHERE id = ?', args: [email, req.user.id] });
-  dropCache(req.user.id);
-  res.json({ ok: true, email });
+  res.set('Cache-Control', 'no-store').json({
+    access: u.locked ? 'locked' : u.access, locked: u.locked, trialExpired: u.trialExpired, daysLeft: u.daysLeft,
+    trialEndsAt: u.trialEndsAt, isOwner: req.isOwner, username: u.username, checkoutUrl: WHOP_CHECKOUT_URL || null,
+  });
 }));
 
 /* ---- admin (owner only) ---- */
@@ -610,10 +613,10 @@ app.get('/admin', (req, res) => {
 });
 
 app.get('/api/admin/users', ownerOnly, h(async (req, res) => {
-  const { rows } = await db.execute(`SELECT u.id, u.username, u.billing_email, u.access, u.locked_at, u.admin_note, u.created_at, s.updated_at AS last_active
+  const { rows } = await db.execute(`SELECT u.id, u.username, u.access, u.trial_ends_at, u.locked_at, u.admin_note, u.created_at, s.updated_at AS last_active
     FROM users u LEFT JOIN app_state s ON s.user_id = u.id ORDER BY u.created_at DESC`);
   res.set('Cache-Control', 'no-store').json(rows.map(r => ({
-    id: String(r.id), username: r.username, billingEmail: r.billing_email || '', access: r.access,
+    id: String(r.id), username: r.username, access: r.access, trialEndsAt: r.trial_ends_at,
     lockedAt: r.locked_at, note: r.admin_note || '', createdAt: r.created_at, lastActive: r.last_active, isOwner: String(r.id) === OWNER_ID,
   })));
 }));
