@@ -12,6 +12,7 @@ const {
   APP_USER = 'admin', APP_PASSWORD,   // owner's bootstrap credentials
   SESSION_SECRET, APP_ORIGIN,
   WHOP_PLAN_ID,            // plan_XXXXXXXXX from Whop > Checkout Links > Details
+  WHOP_CHECKOUT_URL,       // optional: your hosted Whop checkout link, used for the "open in new tab" button
   NEW_USERS_LOCKED,        // set to 1 to make new signups start locked until you unlock them
 } = process.env;
 
@@ -590,7 +591,7 @@ app.get('/billing', (req, res) => res.set('Cache-Control', 'no-store').sendFile(
 app.get('/api/billing', h(async (req, res) => {
   dropCache(req.user.id);
   const u = await getUser(req.user.id);
-  res.set('Cache-Control', 'no-store').json({ access: u.access, isOwner: req.isOwner, username: u.username, billingEmail: u.billingEmail, planId: WHOP_PLAN_ID || null });
+  res.set('Cache-Control', 'no-store').json({ access: u.access, isOwner: req.isOwner, username: u.username, billingEmail: u.billingEmail, planId: WHOP_PLAN_ID || null, checkoutUrl: WHOP_CHECKOUT_URL || null });
 }));
 
 app.post('/api/billing/email', small, h(async (req, res) => {
