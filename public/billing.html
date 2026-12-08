@@ -52,28 +52,24 @@ input:focus{border-color:var(--mint)}
   <div class="top"><button class="link" id="back" type="button">&larr; Back to app</button><button class="link" id="out" type="button">Log out</button></div>
   <h1>Billing</h1>
 
-  <div id="lockedBanner" class="banner warn" hidden>Your Tracklend subscription is inactive. Your data is safe and untouched. Pay below and your access is switched back on.</div>
-  <div id="paidBanner" class="banner ok" hidden>Payment received, thank you. Access is switched on as soon as your payment is confirmed. Tap &ldquo;Check my access&rdquo; in a moment.</div>
+  <div id="banner" class="banner" hidden></div>
+  <div id="paidBanner" class="banner ok" hidden>Thanks! Once your payment is confirmed your access is switched on. Tap &ldquo;Check my access&rdquo; in a moment.</div>
 
   <div class="card">
     <div class="kv"><span>Account</span><span id="user">&hellip;</span></div>
     <div class="kv"><span>Status</span><span id="status" class="badge">&hellip;</span></div>
   </div>
-  <button class="btn" id="check" type="button">Check my access</button>
 
   <div id="pay" hidden>
-    <h1 style="margin-top:24px">Monthly subscription</h1>
+    <h1 style="margin-top:22px">Monthly subscription</h1>
     <div class="card">
-      <label for="em">Email you will pay with</label>
-      <input id="em" type="email" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
-      <div class="hint">We use this email to match your payment to your account, so please pay with this same address.</div>
+      <div class="hint" style="margin-top:0">You will pay securely on Whop. Enter your email address there when asked. Your data stays saved the whole time.</div>
       <button class="btn p" id="go" type="button">Continue to payment</button>
-      <div class="err" id="err" role="alert"></div>
     </div>
-    <div id="checkout"></div>
-    <button class="btn" id="hosted" type="button" hidden>Open checkout in a new tab</button>
   </div>
   <div id="nosetup" class="hint" hidden>Payments are not switched on yet. Please contact the owner.</div>
+
+  <button class="btn" id="check" type="button">Check my access</button>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -85,16 +81,19 @@ async function load() {
   if (r.status === 401) { location.replace('/login'); return; }
   info = await r.json();
   $('#user').textContent = info.username;
-  const st = $('#status');
-  const locked = info.access === 'locked' && !info.isOwner;
-  st.textContent = locked ? 'Locked' : 'Active';
+  const st = $('#status'), bn = $('#banner');
+  const locked = info.locked && !info.isOwner;
+  const onTrial = info.access === 'trial' && !locked;
+  st.textContent = locked ? 'Locked' : onTrial ? 'Free trial: ' + info.daysLeft + (info.daysLeft === 1 ? ' day left' : ' days left') : 'Active';
   st.className = 'badge ' + (locked ? 'b-locked' : 'b-active');
-  $('#lockedBanner').hidden = !locked;
+  bn.hidden = !(locked || onTrial);
+  bn.className = 'banner' + (locked ? ' warn' : '');
+  bn.textContent = locked
+    ? (info.trialExpired ? 'Your 7-day free trial has ended. Your data is safe and untouched. Subscribe below and your access is switched back on.' : 'Your subscription is inactive. Your data is safe and untouched. Pay below and your access is switched back on.')
+    : 'You are on your 7-day free trial. Subscribe any time to keep using Tracklend afterwards.';
+  $('#pay').hidden = !info.checkoutUrl || info.isOwner;
+  $('#nosetup').hidden = !!info.checkoutUrl || info.isOwner;
   $('#paidBanner').hidden = !params.has('paid');
-  $('#em').value = info.billingEmail || '';
-  $('#hosted').hidden = !info.checkoutUrl;
-  if (!info.planId) { $('#nosetup').hidden = false; $('#pay').hidden = true; }
-  else $('#pay').hidden = false;
   return !locked;
 }
 
@@ -107,38 +106,10 @@ $('#check').onclick = async () => {
   if (ok) location.replace('/');
   else b.textContent = 'Still locked. Check again shortly';
 };
-
-function mountCheckout(email) {
-  const host = $('#checkout'); host.innerHTML = '';
-  const d = document.createElement('div');
-  // Minimal embed on purpose: plan id + theme only
-  d.setAttribute('data-whop-checkout-plan-id', info.planId);
-  d.setAttribute('data-whop-checkout-theme', document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
-  host.appendChild(d);
-  // Load Whop's script after the checkout element exists so it finds it
-  document.querySelectorAll('script[data-whop-loader]').forEach(n => n.remove());
-  const s = document.createElement('script');
-  s.src = 'https://js.whop.com/static/checkout/loader.js'; s.async = true; s.setAttribute('data-whop-loader', '1');
-  document.head.appendChild(s);
-  host.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-window.onCheckoutComplete = () => { $('#paidBanner').hidden = false; window.scrollTo({ top: 0, behavior: 'smooth' }); };
-
-$('#hosted').onclick = () => window.open(info.checkoutUrl, '_blank', 'noopener');
-
-$('#go').onclick = async () => {
-  const err = $('#err'); err.textContent = '';
-  const email = $('#em').value.trim();
-  const b = $('#go'); b.disabled = true;
-  try {
-    const r = await fetch('/api/billing/email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'Could not save your email');
-    mountCheckout(j.email);
-  } catch (x) { err.textContent = x.message; }
-  b.disabled = false;
+$('#go').onclick = () => {
+  const w = window.open(info.checkoutUrl, '_blank');
+  if (w) w.opener = null; else location.href = info.checkoutUrl;
 };
-
 load();
 </script>
 </body>
