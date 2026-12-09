@@ -134,6 +134,7 @@ for (const [col, ddl] of [
   ['trial_ends_at', 'ALTER TABLE users ADD COLUMN trial_ends_at TEXT'],
   ['admin_note',    'ALTER TABLE users ADD COLUMN admin_note TEXT'],
   ['billing_email', 'ALTER TABLE users ADD COLUMN billing_email TEXT'],
+  ['full_name',     'ALTER TABLE users ADD COLUMN full_name TEXT'],
 ]) if (!uCols.includes(col)) await db.execute(ddl);
 
 /* ---- seed the owner account from env vars if it doesn't exist yet ---- */
@@ -252,13 +253,15 @@ app.post('/api/login', small, h(async (req, res) => {
 // --- signup ---
 app.post('/api/signup', small, h(async (req, res) => {
   if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const { username = '', password = '', rate } = req.body || {};
+  const { username = '', password = '', rate, noInterest = false, fullName = '' } = req.body || {};
   const uname = username.trim();
+  const fname = String(fullName).trim().replace(/\s+/g, ' ');
+  if (fname.length < 2 || fname.length > 80) return res.status(400).json({ error: 'Enter your full name.' });
   if (uname.length < 3 || uname.length > 40) return res.status(400).json({ error: 'Username must be 3–40 characters.' });
   if (!/^[\w.\-@]+$/.test(uname)) return res.status(400).json({ error: 'Username may only contain letters, numbers, dots, hyphens and @.' });
   if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
-  const r = Number(rate);
-  if (isNaN(r) || r < 1 || r > 200) return res.status(400).json({ error: 'Interest rate must be between 1% and 200%.' });
+  const r = noInterest === true ? 0 : Number(rate);
+  if (noInterest !== true && (isNaN(r) || r < 1 || r > 200)) return res.status(400).json({ error: 'Interest rate must be between 1% and 200%.' });
 
   const existing = await db.execute({ sql: 'SELECT id FROM users WHERE username = ? COLLATE NOCASE', args: [uname] });
   if (existing.rows.length) return res.status(409).json({ error: 'That username is already taken. Choose another.' });
@@ -266,8 +269,8 @@ app.post('/api/signup', small, h(async (req, res) => {
   const uid = crypto.randomUUID();
   const rateDecimal = r / 100;
   await db.execute({
-    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at, access, trial_ends_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString(), 'trial', new Date(Date.now() + TRIAL_DAYS * 86400_000).toISOString()],
+    sql: 'INSERT INTO users (id, username, password_hash, rate, created_at, access, trial_ends_at, full_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    args: [uid, uname, hashPassword(password), rateDecimal, new Date().toISOString(), 'trial', new Date(Date.now() + TRIAL_DAYS * 86400_000).toISOString(), fname],
   });
   await db.execute({
     sql: 'INSERT INTO app_state (user_id, data, version, updated_at) VALUES (?, ?, 0, ?)',
@@ -382,16 +385,16 @@ app.use(express.json({ limit: '10mb' }));
 // Current user info (the frontend reads this to know the interest rate)
 app.get('/api/me', h(async (req, res) => {
   const uid = sessionUid(req);
-  const { rows } = await db.execute({ sql: 'SELECT username, rate FROM users WHERE id = ?', args: [uid] });
+  const { rows } = await db.execute({ sql: 'SELECT username, rate, full_name FROM users WHERE id = ?', args: [uid] });
   if (!rows.length) return res.status(401).json({ error: 'Login required' });
-  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.locked ? 'locked' : req.user.access, isOwner: req.isOwner, trialEndsAt: req.user.access === 'trial' && !req.user.locked ? req.user.trialEndsAt : null, serverTime: Date.now() });
+  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, fullName: rows[0].full_name || '', rate: Number(rows[0].rate), access: req.user.locked ? 'locked' : req.user.access, isOwner: req.isOwner, trialEndsAt: req.user.access === 'trial' && !req.user.locked ? req.user.trialEndsAt : null, serverTime: Date.now() });
 }));
 
 // Update interest rate
 app.patch('/api/me', small, h(async (req, res) => {
   const uid = sessionUid(req);
   const r = Number(req.body?.rate);
-  if (isNaN(r) || r < 0.01 || r > 2) return res.status(400).json({ error: 'Rate must be 1%–200%.' });
+  if (isNaN(r) || r < 0 || r > 2) return res.status(400).json({ error: 'Rate must be 0%–200%.' });
   await db.execute({ sql: 'UPDATE users SET rate = ? WHERE id = ?', args: [r, uid] });
   // Refresh the session cookie with the new rate
   const sess = getSession(req);
