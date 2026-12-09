@@ -46,6 +46,10 @@ input:focus{border-color:var(--mint)}
 #checkout{margin-top:6px;min-height:120px}
 [hidden]{display:none!important}
 /* slide to subscribe (More tab) */
+.sp-price{position:absolute;left:0;top:0;bottom:0;display:flex;align-items:center;width:6ch;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:15px;font-weight:600;color:#0b0b0f;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums;will-change:transform;opacity:0;transition:opacity .2s ease}
+.sp-price.on{opacity:1}
+.sp[data-phase="done"] .sp-price{opacity:0}
+
 .sp{position:relative;display:block;width:100%;height:56px;--sp-pad:4px;--sp-handle:#fff;--sp-on:#0E0F11}
 :root[data-theme="light"] .sp{--sp-handle:var(--mint);--sp-on:var(--on-mint)}
 .sp-track{position:relative;width:100%;height:100%;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -146,6 +150,7 @@ function initSlidePay() {
   root.innerHTML = `<div class="sp-track">
     <span class="sp-label" aria-hidden="true"><span class="sp-t sp-plain">Slide to pay</span><span class="sp-t sp-err">Something went wrong</span></span>
     <div class="sp-capsule" role="slider" tabindex="0" aria-label="Slide to pay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <span class="sp-price" aria-hidden="true">$0.00</span>
       <div class="sp-content">
         <span class="sp-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         <span class="sp-spin" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
@@ -157,17 +162,18 @@ function initSlidePay() {
 
   const q = s => root.querySelector(s);
   const track = q('.sp-track'), cap = q('.sp-capsule'), content = q('.sp-content'),
-        say = q('.sp-label'), arrow = q('.sp-arrow'), errEl = q('.sp-err'), sr = q('.sp-sr');
+        say = q('.sp-label'), arrow = q('.sp-arrow'), errEl = q('.sp-err'), sr = q('.sp-sr'), price = q('.sp-price');
   const cl = (v, a, b) => Math.min(b, Math.max(a, v));
   const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   const PAD = 4, H = 56, GRIP = H - PAD * 2, GR = 10;     // handle corner radius (track is 14)
   const MIN_PENDING = 300, REDIRECT_DELAY = 1300;
-  let INNER = 0, TRAVEL = 1;
+  let INNER = 0, TRAVEL = 1, PW = 52;
+  const PRICE = 14.99, PL = 14;                         // amount shown, and how far from the bar's start the number begins
   let x = 0, anchor = 0, shown = 1, phase = 'idle', drag = null, lastPct = -1, errTimer = 0;
   const anims = {};
 
-  const measure = () => { INNER = Math.max(GRIP + 1, root.clientWidth - PAD * 2); TRAVEL = Math.max(1, INNER - GRIP); };
+  const measure = () => { INNER = Math.max(GRIP + 1, root.clientWidth - PAD * 2); TRAVEL = Math.max(1, INNER - GRIP); PW = price.offsetWidth || 52; };
 
   function paint() {
     const seen = cl(x, 0, TRAVEL);
@@ -179,6 +185,17 @@ function initSlidePay() {
     cap.style.transformOrigin = `${seen}px 50%`;
     say.style.opacity = cl(1 - seen / (TRAVEL * 0.55), 0, 1);
     arrow.style.opacity = shown * cl(1 - (seen - TRAVEL * 0.55) / (TRAVEL * 0.4), 0, 1);
+    // price: counts $0.00 -> $14.99 as you slide, travelling from the start of the bar to the middle.
+    // It is revealed behind the handle, and runs back to $0.00 / the start if you let go early.
+    const s0 = PL + PW + 6, frozen = phase === 'pending' || phase === 'done';
+    const pp = frozen ? 1 : cl((seen - s0) / Math.max(1, TRAVEL - s0), 0, 1);
+    const nx = PL + (INNER / 2 - PW / 2 - PL) * pp;
+    const txt = '$' + (PRICE * pp).toFixed(2);
+    if (price.textContent !== txt) price.textContent = txt;
+    price.style.transform = `translateX(${nx.toFixed(2)}px)`;
+    const cut = frozen ? 0 : Math.max(0, nx + PW - (seen - 6));
+    price.style.clipPath = cut > 0 ? `inset(0 ${cut.toFixed(2)}px 0 0)` : '';
+    price.classList.toggle('on', frozen || seen > 2);
     const pct = Math.round(seen / TRAVEL * 100);
     if (pct !== lastPct) { lastPct = pct; cap.setAttribute('aria-valuenow', pct); cap.setAttribute('aria-valuetext', 'Slide to pay, ' + pct + '%'); }
   }
@@ -287,6 +304,7 @@ function initSlidePay() {
   });
 
   measure(); paint();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measure(); paint(); });
   if (window.ResizeObserver) new ResizeObserver(() => { measure(); paint(); }).observe(root);
 }
 // coming back from the checkout with the back button: show a fresh slider
