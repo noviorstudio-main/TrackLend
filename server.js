@@ -384,7 +384,7 @@ app.get('/api/me', h(async (req, res) => {
   const uid = sessionUid(req);
   const { rows } = await db.execute({ sql: 'SELECT username, rate FROM users WHERE id = ?', args: [uid] });
   if (!rows.length) return res.status(401).json({ error: 'Login required' });
-  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.locked ? 'locked' : req.user.access, isOwner: req.isOwner });
+  res.set('Cache-Control', 'no-store').json({ username: rows[0].username, rate: Number(rows[0].rate), access: req.user.locked ? 'locked' : req.user.access, isOwner: req.isOwner, trialEndsAt: req.user.access === 'trial' && !req.user.locked ? req.user.trialEndsAt : null, serverTime: Date.now() });
 }));
 
 // Update interest rate
