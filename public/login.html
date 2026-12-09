@@ -159,7 +159,7 @@ async function initLanyard() {
   const overlay = document.getElementById('cardui');
   const dark = document.documentElement.getAttribute('data-theme') !== 'light';
   const CFG = {
-    cardColor: dark ? '#17181c' : '#ffffff', strapColor: dark ? '#34363c' : '#16171a', metal: 'silver',
+    cardColor: dark ? '#17181c' : '#ffffff', strapColor: '#131416', metal: 'silver',
     size: 0.7, strapLength: 0.2, strapWidth: 0.65, gravity: 1, damping: 0.5, elasticity: 0.5, breeze: 0.25, cornerRadius: 0.3
   };
   const CARD = [1.7, 2.9], THICKNESS = 0.018, BEVEL = 0.007, JOINTS = 4, NODE_WEIGHT = 1 / 0.05, MAX_STEP = 1 / 960, ITERATIONS = 2,
@@ -273,7 +273,7 @@ async function initLanyard() {
       return (lift ? Math.max(warp, weft * 0.7) : Math.max(weft, warp * 0.7)) + fiber[py * size + px] * 0.08;
     });
   };
-  const paintStrap = (cv, color) => {
+  const paintStrap = (cv, color, logo) => {
     const across = 192, along = across * 2;
     cv.width = across; cv.height = along;
     const ctx = cv.getContext('2d');
@@ -282,8 +282,18 @@ async function initLanyard() {
     ctx.fillStyle = css(ink, 0.05); for (let y = 0; y < along; y += 4) ctx.fillRect(0, y, across, 1);
     ctx.fillStyle = css(ink, 0.2);
     for (let y = 0; y < along; y += 14) { ctx.fillRect(across * 0.075, y, 2, 8); ctx.fillRect(across * 0.925 - 2, y, 2, 8); }
+    if (logo) {
+      const t = document.createElement('canvas'); t.width = logo.width; t.height = logo.height;
+      const tc = t.getContext('2d');
+      tc.drawImage(logo, 0, 0); tc.globalCompositeOperation = 'source-in'; tc.fillStyle = '#ffffff'; tc.fillRect(0, 0, t.width, t.height);
+      const L = across * 0.78, Wd = L * logo.height / logo.width;
+      ctx.save(); ctx.translate(across / 2, along / 2); ctx.rotate(Math.PI / 2);
+      ctx.drawImage(t, -L / 2, -Wd / 2, L, Wd);
+      ctx.restore();
+    }
     return along / across;
   };
+  const logoImg = await new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = '/logo.png'; });
 
   // ---- scene ----
   const anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -336,7 +346,7 @@ async function initLanyard() {
   faceCanvas.width = FACE_WIDTH; faceCanvas.height = Math.round(FACE_WIDTH * layout.height / layout.width);
   { const c = faceCanvas.getContext('2d'); c.fillStyle = css(cardRGB); c.fillRect(0, 0, faceCanvas.width, faceCanvas.height); }
   faceTexture.needsUpdate = true;
-  const tileRatio = paintStrap(strapCanvas, hex(CFG.strapColor));
+  const tileRatio = paintStrap(strapCanvas, hex(CFG.strapColor), logoImg);
   weave.repeat.set(2, 2 * tileRatio);
   strapTexture.needsUpdate = true;
 
