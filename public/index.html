@@ -241,6 +241,30 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 .tc-strip{position:absolute;left:0;right:0;top:.3em;bottom:.3em}
 .tc-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;will-change:transform}
 .tc-s{display:inline-block;white-space:pre}
+/* branched menu (More tab) */
+.bm{position:relative;display:flex;flex-direction:column;width:100%;padding-left:14px;font-size:15px;line-height:1.2}
+.bm::before{content:'';position:absolute;top:8px;bottom:0;left:0;width:2px;border-radius:1px;background:linear-gradient(to bottom,var(--line2) 0,var(--line2) 55%,transparent 100%)}
+.bm-marker{position:absolute;top:-1px;left:0;z-index:1;width:2px;height:16px;border-radius:1px;background:var(--text);opacity:0;transition:top .22s cubic-bezier(.23,1,.32,1),opacity .15s ease}
+.bm-marker[data-on]{opacity:1}
+.bm-head{display:flex;align-items:center;width:100%;min-height:46px;margin:0;padding:0;border:0;background:none;color:var(--muted);font-size:16px;font-weight:500;text-align:left;cursor:pointer;transition:color .2s ease}
+.bm-head::after{content:'';flex:none;width:6px;height:6px;margin-left:10px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);opacity:.6;transition:transform .25s cubic-bezier(.23,1,.32,1)}
+.bm-sec[data-open] .bm-head{color:var(--text)}
+.bm-sec[data-open] .bm-head::after{transform:rotate(45deg)}
+.bm-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.23,1,.32,1)}
+.bm-sec[data-open] .bm-body{grid-template-rows:1fr}
+.bm-fold{min-height:0;overflow:hidden}
+.bm-tree{position:relative;padding:2px 0 6px}
+.bm-kid{position:relative;padding:0 0 6px 40px;--bm-y:22px}
+.bm-kid::before{content:'';position:absolute;left:14px;top:0;width:18px;height:var(--bm-y);border-left:1.5px solid var(--line2);border-bottom:1.5px solid var(--line2);border-bottom-left-radius:10px}
+.bm-kid:not(:last-child)::after{content:'';position:absolute;left:14px;top:var(--bm-y);bottom:0;border-left:1.5px solid var(--line2)}
+.bm-item{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;margin:0;padding:0;border:0;background:none;color:var(--muted);font-size:15px;text-align:left;cursor:pointer;transition:color .2s ease}
+.bm-item:active{color:var(--text)}
+.bm-item.d{color:var(--red)}
+@media (hover:hover) and (pointer:fine){.bm-item:hover{color:var(--text)}.bm-item.d:hover{color:var(--red)}.bm-head:hover{color:var(--text)}}
+.bm-kv{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}
+.bm-kv span:first-child{color:var(--muted)}
+.bm-kv span:last-child{text-align:right;word-break:break-word}
+@media (prefers-reduced-motion:reduce){.bm-body,.bm-marker,.bm-head::after{transition:none}}
 </style>
 </head>
 <body>
@@ -421,7 +445,7 @@ function render(keepScroll) {
   else if (v && v.t === 'payment' && Store.get('payments', v.id)) html = vPayment(v.id);
   else { S.view = null; html = ({ home: vHome, customers: vCustomers, loans: vLoans, payments: vPayments, more: vMore })[S.tab](); }
   m.innerHTML = html; m.scrollTop = keepScroll ? y : 0; tabbar();
-  if (S.tab === 'more' && !S.view) { loadBio(); initSlidePay(); }
+  if (S.tab === 'more' && !S.view) { loadBio(); initSlidePay(); bmInit(); }
   if (S.tab === 'home' && !S.view) { gsAfter(); trialMount(); }
   if (S.tab === 'payments' && !S.view) loadProofCounts();
   if (S.view && S.view.t === 'payment') loadProofs(S.view.id);
@@ -753,36 +777,53 @@ async function enableBio() {
   }
 }
 
+let bmOpen = new Set([0]), bmActive = 0, bmRO = null;   // which More sections are unfolded / which one the marker sits on
 function vMore() {
   const d = Store.data;
   const ratePct = Math.round(RATE * 1000) / 10; // e.g. 0.30 → 30, handles 1 decimal
-  return header('More') + `
-  <div class="card">
-    ${CURRENT_USER ? `<div class="kv"><span>Account</span><span class="mono">${esc(CURRENT_USER)}</span></div>` : ''}
-    <div class="kv"><span>Customers</span><span class="mono">${d.customers.length}</span></div>
-    <div class="kv"><span>Loans</span><span class="mono">${d.loans.length}</span></div>
-    <div class="kv"><span>Payments</span><span class="mono">${d.payments.length}</span></div>
-    <div class="kv"><span>Interest rate</span><span class="mono">${ratePct}% flat</span></div>
-  </div>
-  <h2>Interest rate</h2>
-  <div class="card"><p class="hint" style="margin:0 0 10px">Change the flat rate applied to all future loan calculations. Existing loan totals already recorded are not affected.</p>
-  <div style="display:flex;gap:8px;align-items:center">
-    <input id="rateInput" type="number" inputmode="decimal" min="1" max="200" step="0.1" value="${ratePct}" style="max-width:120px;margin:0">
-    <span style="color:var(--muted)">%</span>
-    <button class="btn sm" data-act="save-rate" style="margin:0">Save</button>
-  </div>
-  <div class="err" id="rateErr" style="display:none;margin-top:6px"></div></div>
-  <h2>Appearance</h2>
-  <div class="list">${themeBtn}</div>
-  <h2>Billing</h2>
-  <div class="list">${IS_OWNER ? '' : '<div id="slidepay" class="sp"></div><div class="hint" style="margin:0 0 4px">Pay securely on Whop. Your data stays saved the whole time.</div>'}${IS_OWNER ? '<button class="btn block" data-act="admin">Admin: manage users</button>' : ''}</div>
-  <h2>Security</h2>
-  <div id="biosec">${bioHtml()}</div>
-  <h2>Export &amp; backup</h2>
-  <div class="list"><button class="btn block" data-act="export">Export all data to CSV</button><button class="btn block" data-act="backup">Back up data (JSON)</button><button class="btn block" data-act="restore">Restore from backup (JSON)</button></div>
-  <input type="file" id="restorefile" accept="application/json,.json" style="display:none">
-  <h2>Data</h2>
-  <div class="list"><button class="btn block" data-act="demo">Reload demo data</button><button class="btn d block" data-act="wipe">Delete all data</button></div>`;
+  const kid = (html, y) => `<div class="bm-kid"${y ? ` style="--bm-y:${y}px"` : ''}>${html}</div>`;
+  const item = (act, label, cls = '') => `<button type="button" class="bm-item${cls ? ' ' + cls : ''}" data-act="${act}">${label}</button>`;
+  const kv = (a, b) => `<div class="bm-kv"><span>${a}</span><span class="mono">${b}</span></div>`;
+  const secs = [
+    { t: 'Account', kids: [
+      CURRENT_USER ? kv('Account', esc(CURRENT_USER)) : '', kv('Customers', d.customers.length), kv('Loans', d.loans.length),
+      kv('Payments', d.payments.length), kv('Interest rate', ratePct + '% flat') ].filter(Boolean).map(k => kid(k)) },
+    { t: 'Interest rate', kids: [
+      kid(`<div style="display:flex;gap:8px;align-items:center;min-height:44px">
+        <input id="rateInput" type="number" inputmode="decimal" min="1" max="200" step="0.1" value="${ratePct}" style="max-width:120px;margin:0">
+        <span style="color:var(--muted)">%</span>
+        <button class="btn sm" data-act="save-rate" style="margin:0">Save</button>
+      </div><div class="err" id="rateErr" style="display:none;margin-top:6px"></div>`),
+      kid(`<p class="hint" style="margin:2px 0 0">Change the flat rate applied to all future loan calculations. Existing loan totals already recorded are not affected.</p>`, 12) ] },
+    { t: 'Appearance', kids: [ kid(themeBtn.replace('class="btn block themebtn"', 'class="bm-item themebtn"')) ] },
+    { t: 'Billing', kids: IS_OWNER ? [ kid(item('admin', 'Admin: manage users')) ]
+      : [ kid('<div id="slidepay" class="sp"></div><div class="hint" style="margin-top:8px">Pay securely on Whop. Your data stays saved the whole time.</div>', 28) ] },
+    { t: 'Security', kids: [ kid(`<div id="biosec">${bioHtml()}</div>`) ] },
+    { t: 'Export &amp; backup', kids: [ kid(item('export', 'Export all data to CSV')), kid(item('backup', 'Back up data (JSON)')), kid(item('restore', 'Restore from backup (JSON)')) ] },
+    { t: 'Data', kids: [ kid(item('demo', 'Reload demo data')), kid(item('wipe', 'Delete all data', 'd')) ] }
+  ];
+  const sections = secs.map((s, i) => {
+    const on = bmOpen.has(i);
+    return `<div class="bm-sec"${on ? ' data-open' : ''}><button type="button" class="bm-head" data-act="bm-toggle" data-i="${i}" aria-expanded="${on}">${s.t}</button>
+      <div class="bm-body"><div class="bm-fold"${on ? '' : ' inert'}><div class="bm-tree">${s.kids.join('')}</div></div></div></div>`;
+  }).join('');
+  return header('More') + `<nav class="bm" id="bm"><span class="bm-marker" id="bmm" aria-hidden="true"></span>${sections}</nav>
+  <input type="file" id="restorefile" accept="application/json,.json" style="display:none">`;
+}
+function bmPlace(glide) {
+  const nav = $('#bm'), m = $('#bmm'); if (!nav || !m) return;
+  const el = bmActive >= 0 ? nav.querySelectorAll('.bm-head')[bmActive] : null;
+  const on = el && bmOpen.has(bmActive);
+  if (!glide) m.style.transition = 'none';
+  if (on) m.style.top = (el.offsetTop + (el.offsetHeight - 16) / 2) + 'px';
+  m.toggleAttribute('data-on', !!on);
+  if (!glide) { void m.offsetHeight; m.style.transition = ''; }
+}
+function bmInit() {
+  bmPlace(false);
+  if (bmRO) { bmRO.disconnect(); bmRO = null; }
+  const nav = $('#bm');
+  if (nav && window.ResizeObserver) { bmRO = new ResizeObserver(() => bmPlace(false)); bmRO.observe(nav); }
 }
 
 /* ============ SLIDE TO SUBSCRIBE (port of React Bits SlideCommit, no dependencies) ============ */
@@ -1253,6 +1294,16 @@ document.addEventListener('click', e => {
       if (S.search || S.q) { S.search = false; S.q = ''; render(); }
       else { S.search = true; render(); const el = $('#search'); if (el) el.focus(); }
       break;
+    case 'bm-toggle': {
+      const i = +d.i, sec = a.closest('.bm-sec'), open = !bmOpen.has(i);
+      if (open) bmOpen.add(i); else bmOpen.delete(i);
+      sec.toggleAttribute('data-open', open);
+      a.setAttribute('aria-expanded', open);
+      sec.querySelector('.bm-fold').inert = !open;
+      if (open) bmActive = i; else if (bmActive === i) { const l = [...bmOpen]; bmActive = l.length ? l[l.length - 1] : -1; }
+      bmPlace(true);
+      break;
+    }
     case 'billing': location.href = '/billing'; break;
     case 'admin': location.href = '/admin'; break;
     case 'bio-enable': enableBio(); break;
