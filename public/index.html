@@ -200,6 +200,29 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 @keyframes spdip{0%,100%{transform:scale(1)}62%{transform:scale(.974)}}
 @keyframes spshake{0%,100%{transform:translateX(0)}15%{transform:translateX(-5px)}30%{transform:translateX(5px)}50%{transform:translateX(-3px)}70%{transform:translateX(3px)}85%{transform:translateX(-1px)}}
 @media (prefers-reduced-motion:reduce){.sp-spin svg{animation:spbreathe 1.4s ease-in-out infinite;animation-play-state:paused}.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}@keyframes spbreathe{0%,100%{opacity:1}50%{opacity:.4}}.sp-dip,.sp-shake{animation:none}}
+/* getting started checklist (home) */
+.gs-row{--gs-ink:#fff;--gs-check:#0b0b0f;display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:left;cursor:pointer;color:var(--text);transition:transform .16s cubic-bezier(.23,1,.32,1)}
+:root[data-theme="light"] .gs-row{--gs-ink:#0b0b0f;--gs-check:#fff}
+.gs-row:active:not(.on){transform:scale(.98)}
+.gs-row.on{cursor:default}
+.gs-box{position:relative;flex:none;width:28px;height:28px;border-radius:9px;overflow:hidden;display:grid;place-items:center}
+.gs-ring{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--gs-ink);opacity:.28}
+.gs-fill{position:absolute;inset:0;border-radius:inherit;background:var(--gs-ink);transform:scale(0);transition:transform .38s cubic-bezier(.34,1.56,.64,1)}
+.gs-tick{position:relative;width:68%;height:68%;fill:none;stroke:var(--gs-check);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
+.gs-tick path{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .26s ease .1s}
+.gs-row.on .gs-fill{transform:scale(1)}
+.gs-row.on .gs-tick path{stroke-dashoffset:0}
+.gs-t{position:relative;display:inline-block;font-weight:600;font-size:15px}
+.gs-word{display:inline-block;transition:opacity .3s ease .1s}
+.gs-rule{position:absolute;left:0;right:0;top:52%;height:1.5px;border-radius:2px;background:currentColor;transform:scaleX(0);transform-origin:left center;transition:transform .3s cubic-bezier(.23,1,.32,1) .14s}
+.gs-row.on .gs-word{opacity:.42}
+.gs-row.on .gs-rule{transform:scaleX(1)}
+.gs-h{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.4}
+.gs-out{animation:gsout .6s ease .9s forwards}
+.gs-in{animation:gsin .45s ease}
+@keyframes gsout{to{opacity:0;transform:translateY(-6px)}}
+@keyframes gsin{from{opacity:0;transform:translateY(6px)}}
+@media (prefers-reduced-motion:reduce){.gs-fill,.gs-tick path,.gs-word,.gs-rule{transition:none}.gs-out,.gs-in{animation-duration:.01s}}
 </style>
 </head>
 <body>
@@ -379,6 +402,7 @@ function render(keepScroll) {
   else { S.view = null; html = ({ home: vHome, customers: vCustomers, loans: vLoans, payments: vPayments, more: vMore })[S.tab](); }
   m.innerHTML = html; m.scrollTop = keepScroll ? y : 0; tabbar();
   if (S.tab === 'more' && !S.view) { loadBio(); initSlidePay(); }
+  if (S.tab === 'home' && !S.view) gsAfter();
   if (S.tab === 'payments' && !S.view) loadProofCounts();
   if (S.view && S.view.t === 'payment') loadProofs(S.view.id);
 }
@@ -427,17 +451,50 @@ function donut(lent, interest, out) {
   <div><div class="l">Interest</div><div class="v mono">${money(interest)}</div></div>
   <div><div class="l">Outstanding</div><div class="v mono">${money(out)}</div></div></div></div>`;
 }
+let gsWasOpen = false, gsPrev = null, gsReveal = false;
+function gsSection(steps, fading) {
+  const rows = steps.map((s, i) => {
+    const was = gsPrev ? gsPrev[i] : s.done;
+    const on = s.done && was, fresh = s.done && !was;
+    return `<button type="button" class="gs-row${on ? ' on' : ''}" role="checkbox" aria-checked="${on}"${fresh ? ' data-new="1"' : ''}${s.done ? ' tabindex="-1"' : ` data-act="${s.act}"`}>
+      <span class="gs-box"><span class="gs-ring"></span><span class="gs-fill"></span><svg class="gs-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4.5 4.5L19 7" pathLength="1"/></svg></span>
+      <span><span class="gs-t"><span class="gs-word">${s.t}</span><span class="gs-rule"></span></span><span class="gs-h">${s.h}</span></span></button>`;
+  }).join('');
+  gsPrev = steps.map(s => s.done);
+  return `<div class="${fading ? 'gs-out' : ''}"><h2>Getting started</h2><div class="list">${rows}</div></div>`;
+}
+function gsAfter() {
+  const rows = document.querySelectorAll('.gs-row[data-new]');
+  if (!rows.length) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => rows.forEach(r => { r.classList.add('on'); r.setAttribute('aria-checked', 'true'); r.removeAttribute('data-act'); r.tabIndex = -1; })));
+}
 function vHome() {
   const ls = Store.all('loans').map(l => ({ ...l, ...loanCalc(l) }));
   const lent = r2(ls.reduce((s, l) => s + l.principal, 0));
   const interest = r2(ls.reduce((s, l) => s + l.interest, 0));
   const out = r2(ls.reduce((s, l) => s + l.outstanding, 0));
   const soon = ls.filter(l => l.outstanding > 0 && daysBetween(today(), l.due) <= 14).sort((a, b) => a.due.localeCompare(b.due));
+  const steps = [
+    { done: Store.all('customers').length > 0, t: 'Create a new customer', h: 'Add the person you lend to.', act: 'new-customer' },
+    { done: ls.length > 0, t: 'Create your first loan', h: 'Pick a customer, then enter the amount and due date.', act: 'new-loan' },
+    { done: ls.some(l => l.outstanding <= 0), t: 'Track your first fully paid loan', h: 'Record payments until a loan is paid in full.', act: ls.length ? 'new-pay' : 'new-loan' }
+  ];
+  const all = steps.every(s => s.done);
+  let section;
+  if (!all || gsWasOpen) {
+    // checklist: stays until all 3 are ticked, then fades and the due list returns
+    section = gsSection(steps, all);
+    if (all) { gsWasOpen = false; gsReveal = true; setTimeout(() => { if (S.tab === 'home' && !S.view) render(true); }, 1700); }
+    else gsWasOpen = true;
+  } else {
+    const rev = gsReveal; gsReveal = false;
+    section = `<div class="${rev ? 'gs-in' : ''}"><h2>Due soon &amp; overdue</h2>
+  ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}</div>`;
+  }
   return header('Tracklend') + `
   ${donut(lent, interest, out)}
   <div class="actions"><button class="btn p" data-act="new-loan">+ New loan</button><button class="btn homepay" data-act="new-pay">Record payment</button></div>
-  <h2>Due soon &amp; overdue</h2>
-  ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}`;
+  ${section}`;
 }
 function loanRow(l) {
   const c = Store.get('customers', l.customerId);
