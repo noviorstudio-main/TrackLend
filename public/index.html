@@ -201,23 +201,24 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 @keyframes spshake{0%,100%{transform:translateX(0)}15%{transform:translateX(-5px)}30%{transform:translateX(5px)}50%{transform:translateX(-3px)}70%{transform:translateX(3px)}85%{transform:translateX(-1px)}}
 @media (prefers-reduced-motion:reduce){.sp-spin svg{animation:spbreathe 1.4s ease-in-out infinite;animation-play-state:paused}.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}@keyframes spbreathe{0%,100%{opacity:1}50%{opacity:.4}}.sp-dip,.sp-shake{animation:none}}
 /* getting started checklist (home) */
-.gs-row{--gs-ink:#fff;--gs-check:#0b0b0f;display:flex;align-items:center;gap:14px;width:100%;min-height:64px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:12px;text-align:left;cursor:pointer;color:var(--text);transition:transform .16s cubic-bezier(.23,1,.32,1)}
+.gs{text-align:center}
+.gs-list{display:flex;flex-direction:column;align-items:center;gap:2px}
+.gs-row{--gs-ink:#fff;--gs-check:#0b0b0f;display:inline-flex;align-items:center;justify-content:center;gap:12px;width:auto;max-width:100%;min-height:44px;padding:0 6px;background:none;border:0;text-align:left;cursor:pointer;color:var(--text);transition:transform .16s cubic-bezier(.23,1,.32,1)}
 :root[data-theme="light"] .gs-row{--gs-ink:#0b0b0f;--gs-check:#fff}
 .gs-row:active:not(.on){transform:scale(.98)}
 .gs-row.on{cursor:default}
-.gs-box{position:relative;flex:none;width:28px;height:28px;border-radius:9px;overflow:hidden;display:grid;place-items:center}
+.gs-box{position:relative;flex:none;width:24px;height:24px;border-radius:8px;overflow:hidden;display:grid;place-items:center}
 .gs-ring{position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--gs-ink);opacity:.28}
 .gs-fill{position:absolute;inset:0;border-radius:inherit;background:var(--gs-ink);transform:scale(0);transition:transform .38s cubic-bezier(.34,1.56,.64,1)}
 .gs-tick{position:relative;width:68%;height:68%;fill:none;stroke:var(--gs-check);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;overflow:visible}
 .gs-tick path{stroke-dasharray:1;stroke-dashoffset:1;transition:stroke-dashoffset .26s ease .1s}
 .gs-row.on .gs-fill{transform:scale(1)}
 .gs-row.on .gs-tick path{stroke-dashoffset:0}
-.gs-t{position:relative;display:inline-block;font-weight:600;font-size:15px}
+.gs-t{position:relative;display:inline-block;font-weight:600;font-size:14px}
 .gs-word{display:inline-block;transition:opacity .3s ease .1s}
 .gs-rule{position:absolute;left:0;right:0;top:52%;height:1.5px;border-radius:2px;background:currentColor;transform:scaleX(0);transform-origin:left center;transition:transform .3s cubic-bezier(.23,1,.32,1) .14s}
 .gs-row.on .gs-word{opacity:.42}
 .gs-row.on .gs-rule{transform:scaleX(1)}
-.gs-h{display:block;color:var(--muted);font-size:12px;margin-top:3px;line-height:1.4}
 .gs-out{animation:gsout .6s ease .9s forwards}
 .gs-in{animation:gsin .45s ease}
 @keyframes gsout{to{opacity:0;transform:translateY(-6px)}}
@@ -458,10 +459,10 @@ function gsSection(steps, fading) {
     const on = s.done && was, fresh = s.done && !was;
     return `<button type="button" class="gs-row${on ? ' on' : ''}" role="checkbox" aria-checked="${on}"${fresh ? ' data-new="1"' : ''}${s.done ? ' tabindex="-1"' : ` data-act="${s.act}"`}>
       <span class="gs-box"><span class="gs-ring"></span><span class="gs-fill"></span><svg class="gs-tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l4.5 4.5L19 7" pathLength="1"/></svg></span>
-      <span><span class="gs-t"><span class="gs-word">${s.t}</span><span class="gs-rule"></span></span><span class="gs-h">${s.h}</span></span></button>`;
+      <span><span class="gs-t"><span class="gs-word">${s.t}</span><span class="gs-rule"></span></span></button>`;
   }).join('');
   gsPrev = steps.map(s => s.done);
-  return `<div class="${fading ? 'gs-out' : ''}"><h2>Getting started</h2><div class="list">${rows}</div></div>`;
+  return `<div class="gs ${fading ? 'gs-out' : ''}"><h2>Getting started</h2><div class="gs-list">${rows}</div></div>`;
 }
 function gsAfter() {
   const rows = document.querySelectorAll('.gs-row[data-new]');
