@@ -171,7 +171,8 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 .hint{color:var(--muted);font-size:12px;margin-top:6px}
 .note{border-left:2px solid var(--mint);padding-left:12px}
 /* slide to subscribe (More tab) */
-.sp{position:relative;display:block;width:100%;height:56px;--sp-pad:4px}
+.sp{position:relative;display:block;width:100%;height:56px;--sp-pad:4px;--sp-handle:#fff;--sp-on:#0E0F11}
+:root[data-theme="light"] .sp{--sp-handle:var(--mint);--sp-on:var(--on-mint)}
 .sp-track{position:relative;width:100%;height:100%;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .sp[data-held] .sp-track{cursor:grabbing}
 .sp[data-phase="pending"] .sp-track,.sp[data-phase="done"] .sp-track{cursor:default}
@@ -180,7 +181,7 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 .sp-err{color:var(--red);opacity:0;filter:blur(2px)}
 .sp[data-phase="error"] .sp-plain{opacity:0;filter:blur(2px)}
 .sp[data-phase="error"] .sp-err{opacity:1;filter:none}
-.sp-capsule{position:absolute;top:var(--sp-pad);left:var(--sp-pad);width:calc(100% - var(--sp-pad)*2);height:calc(100% - var(--sp-pad)*2);background:var(--mint);color:var(--on-mint);outline:none;transition:background-color .2s ease,color .2s ease}
+.sp-capsule{position:absolute;top:var(--sp-pad);left:var(--sp-pad);width:calc(100% - var(--sp-pad)*2);height:calc(100% - var(--sp-pad)*2);background:var(--sp-handle);color:var(--sp-on);outline:none;transition:background-color .2s ease,color .2s ease}
 .sp[data-phase="error"] .sp-capsule{background:var(--red);color:#fff}
 .sp-capsule:focus-visible{box-shadow:inset 0 0 0 2px var(--bg)}
 .sp-content{position:absolute;inset:0}
@@ -715,8 +716,8 @@ function initSlidePay() {
   if (!root || root.dataset.ready) return;
   root.dataset.ready = '1';
   root.innerHTML = `<div class="sp-track">
-    <span class="sp-label" aria-hidden="true"><span class="sp-t sp-plain">Slide to subscribe</span><span class="sp-t sp-err">Something went wrong</span></span>
-    <div class="sp-capsule" role="slider" tabindex="0" aria-label="Slide to subscribe" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <span class="sp-label" aria-hidden="true"><span class="sp-t sp-plain">Slide to pay</span><span class="sp-t sp-err">Something went wrong</span></span>
+    <div class="sp-capsule" role="slider" tabindex="0" aria-label="Slide to pay" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
       <div class="sp-content">
         <span class="sp-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
         <span class="sp-spin" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
@@ -751,7 +752,7 @@ function initSlidePay() {
     say.style.opacity = cl(1 - seen / (TRAVEL * 0.55), 0, 1);
     arrow.style.opacity = shown * cl(1 - (seen - TRAVEL * 0.55) / (TRAVEL * 0.4), 0, 1);
     const pct = Math.round(seen / TRAVEL * 100);
-    if (pct !== lastPct) { lastPct = pct; cap.setAttribute('aria-valuenow', pct); cap.setAttribute('aria-valuetext', 'Slide to subscribe, ' + pct + '%'); }
+    if (pct !== lastPct) { lastPct = pct; cap.setAttribute('aria-valuenow', pct); cap.setAttribute('aria-valuetext', 'Slide to pay, ' + pct + '%'); }
   }
 
   function stop(k) { if (anims[k]) { cancelAnimationFrame(anims[k]); delete anims[k]; } }
