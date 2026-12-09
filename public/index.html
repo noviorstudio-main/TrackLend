@@ -279,7 +279,7 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 'use strict';
 /* ============ USER CONFIG (rate is loaded from /api/me at startup) ============ */
 let RATE = 0.40;         // decimal, e.g. 0.30 for 30%
-let CURRENT_USER = '';
+let CURRENT_USER = '', CURRENT_NAME = '';
 let TRIAL_END = 0, CLOCK_SKEW = 0;   // free-trial end (ms) and server-vs-phone clock difference
 let IS_OWNER = false;   // true only for the owner account (shows the Admin button)   // username, shown in More tab
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -297,8 +297,9 @@ const Store = {
     if (r.status === 402) { location.replace('/billing'); return new Promise(() => {}); }
     if (meRes.ok) {
       const me = await meRes.json();
-      RATE = Number(me.rate) || 0.40;
+      RATE = Number.isFinite(Number(me.rate)) ? Number(me.rate) : 0.40;
       CURRENT_USER = me.username || '';
+      CURRENT_NAME = me.fullName || '';
       IS_OWNER = !!me.isOwner;
       if (me.access === 'trial' && me.trialEndsAt && !me.isOwner) { TRIAL_END = Date.parse(me.trialEndsAt) || 0; CLOCK_SKEW = me.serverTime ? me.serverTime - Date.now() : 0; }
       if (me.access === 'locked' && !me.isOwner) { location.replace('/billing'); return new Promise(() => {}); }
@@ -786,11 +787,11 @@ function vMore() {
   const kv = (a, b) => `<div class="bm-kv"><span>${a}</span><span class="mono">${b}</span></div>`;
   const secs = [
     { t: 'Account', kids: [
-      CURRENT_USER ? kv('Account', esc(CURRENT_USER)) : '', kv('Customers', d.customers.length), kv('Loans', d.loans.length),
+      CURRENT_NAME ? kv('Name', esc(CURRENT_NAME)) : '', CURRENT_USER ? kv('Account', esc(CURRENT_USER)) : '', kv('Customers', d.customers.length), kv('Loans', d.loans.length),
       kv('Payments', d.payments.length), kv('Interest rate', ratePct + '% flat') ].filter(Boolean).map(k => kid(k)) },
     { t: 'Interest rate', kids: [
       kid(`<div style="display:flex;gap:8px;align-items:center;min-height:44px">
-        <input id="rateInput" type="number" inputmode="decimal" min="1" max="200" step="0.1" value="${ratePct}" style="max-width:120px;margin:0">
+        <input id="rateInput" type="number" inputmode="decimal" min="0" max="200" step="0.1" value="${ratePct}" style="max-width:120px;margin:0">
         <span style="color:var(--muted)">%</span>
         <button class="btn sm" data-act="save-rate" style="margin:0">Save</button>
       </div><div class="err" id="rateErr" style="display:none;margin-top:6px"></div>`),
@@ -1321,8 +1322,8 @@ document.addEventListener('click', e => {
       const inp = $('#rateInput'), errEl = $('#rateErr');
       if (!inp) break;
       const v = parseFloat(inp.value);
-      if (isNaN(v) || v < 1 || v > 200) {
-        if (errEl) { errEl.textContent = 'Enter a rate between 1% and 200%.'; errEl.style.display = 'block'; }
+      if (isNaN(v) || v < 0 || v > 200) {
+        if (errEl) { errEl.textContent = 'Enter a rate between 0% and 200%.'; errEl.style.display = 'block'; }
         break;
       }
       if (errEl) errEl.style.display = 'none';
