@@ -45,6 +45,35 @@ input:focus{border-color:var(--mint)}
 .err{color:var(--red);font-size:13px;min-height:18px;margin-top:8px}
 #checkout{margin-top:6px;min-height:120px}
 [hidden]{display:none!important}
+/* slide to subscribe (More tab) */
+.sp{position:relative;display:block;width:100%;height:56px;--sp-pad:4px}
+.sp-track{position:relative;width:100%;height:100%;border-radius:14px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);cursor:grab;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.sp[data-held] .sp-track{cursor:grabbing}
+.sp[data-phase="pending"] .sp-track,.sp[data-phase="done"] .sp-track{cursor:default}
+.sp-label{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none;font-size:15px;font-weight:500;white-space:nowrap}
+.sp-t{grid-area:1/1;color:var(--muted);transition:opacity .2s ease,filter .2s ease}
+.sp-err{color:var(--red);opacity:0;filter:blur(2px)}
+.sp[data-phase="error"] .sp-plain{opacity:0;filter:blur(2px)}
+.sp[data-phase="error"] .sp-err{opacity:1;filter:none}
+.sp-capsule{position:absolute;top:var(--sp-pad);left:var(--sp-pad);width:calc(100% - var(--sp-pad)*2);height:calc(100% - var(--sp-pad)*2);background:var(--mint);color:var(--on-mint);outline:none;transition:background-color .2s ease,color .2s ease}
+.sp[data-phase="error"] .sp-capsule{background:var(--red);color:#fff}
+.sp-capsule:focus-visible{box-shadow:inset 0 0 0 2px var(--bg)}
+.sp-content{position:absolute;inset:0}
+.sp-arrow,.sp-spin,.sp-done{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;font-size:15px;font-weight:600;white-space:nowrap}
+.sp-arrow svg,.sp-spin svg,.sp-done svg{display:block}
+.sp-spin{opacity:0;transition:opacity .2s ease}
+.sp[data-phase="pending"] .sp-spin{opacity:1}
+.sp-spin svg{animation:spspin 1s linear infinite;animation-play-state:paused}
+.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}
+.sp-done{opacity:0;transform:scale(.95);transition:opacity .2s cubic-bezier(.23,1,.32,1),transform .2s cubic-bezier(.23,1,.32,1)}
+.sp[data-phase="done"] .sp-done{opacity:1;transform:none}
+.sp-dip{animation:spdip .46s cubic-bezier(.23,1,.32,1) .1s}
+.sp-shake{animation:spshake .45s cubic-bezier(.23,1,.32,1)}
+.sp-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@keyframes spspin{to{transform:rotate(360deg)}}
+@keyframes spdip{0%,100%{transform:scale(1)}62%{transform:scale(.974)}}
+@keyframes spshake{0%,100%{transform:translateX(0)}15%{transform:translateX(-5px)}30%{transform:translateX(5px)}50%{transform:translateX(-3px)}70%{transform:translateX(3px)}85%{transform:translateX(-1px)}}
+@media (prefers-reduced-motion:reduce){.sp-spin svg{animation:spbreathe 1.4s ease-in-out infinite;animation-play-state:paused}.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}@keyframes spbreathe{0%,100%{opacity:1}50%{opacity:.4}}.sp-dip,.sp-shake{animation:none}}
 </style>
 </head>
 <body>
@@ -64,7 +93,7 @@ input:focus{border-color:var(--mint)}
     <h1 style="margin-top:22px">Monthly subscription</h1>
     <div class="card">
       <div class="hint" style="margin-top:0">You will pay securely on Whop. Enter your email address there when asked. Your data stays saved the whole time.</div>
-      <button class="btn p" id="go" type="button">Continue to payment</button>
+      <div id="slidepay" class="sp" style="margin-top:14px"></div>
     </div>
   </div>
   <div id="nosetup" class="hint" hidden>Payments are not switched on yet. Please contact the owner.</div>
@@ -106,11 +135,163 @@ $('#check').onclick = async () => {
   if (ok) location.replace('/');
   else b.textContent = 'Still locked. Check again shortly';
 };
-$('#go').onclick = () => {
-  const w = window.open(info.checkoutUrl, '_blank');
-  if (w) w.opener = null; else location.href = info.checkoutUrl;
-};
-load();
+/* ============ SLIDE TO SUBSCRIBE (port of React Bits SlideCommit, no dependencies) ============ */
+// Drag the handle to the end -> spinner while we fetch the Whop checkout link ->
+// "You'll be redirected" -> the browser goes to the Whop checkout page.
+function initSlidePay() {
+  const root = $('#slidepay');
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = '1';
+  root.innerHTML = `<div class="sp-track">
+    <span class="sp-label" aria-hidden="true"><span class="sp-t sp-plain">Slide to subscribe</span><span class="sp-t sp-err">Something went wrong</span></span>
+    <div class="sp-capsule" role="slider" tabindex="0" aria-label="Slide to subscribe" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="sp-content">
+        <span class="sp-arrow" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+        <span class="sp-spin" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-opacity=".25"/><path d="M12 3a9 9 0 0 1 9 9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+        <span class="sp-done" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l4.5 4.5L19 7"/></svg>You\u2019ll be redirected</span>
+      </div>
+    </div>
+    <span class="sp-sr" aria-live="polite"></span>
+  </div>`;
+
+  const q = s => root.querySelector(s);
+  const track = q('.sp-track'), cap = q('.sp-capsule'), content = q('.sp-content'),
+        say = q('.sp-label'), arrow = q('.sp-arrow'), errEl = q('.sp-err'), sr = q('.sp-sr');
+  const cl = (v, a, b) => Math.min(b, Math.max(a, v));
+  const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  const PAD = 4, H = 56, GRIP = H - PAD * 2, GR = 10;     // handle corner radius (track is 14)
+  const MIN_PENDING = 300, REDIRECT_DELAY = 1300;
+  let INNER = 0, TRAVEL = 1;
+  let x = 0, anchor = 0, shown = 1, phase = 'idle', drag = null, lastPct = -1, errTimer = 0;
+  const anims = {};
+
+  const measure = () => { INNER = Math.max(GRIP + 1, root.clientWidth - PAD * 2); TRAVEL = Math.max(1, INNER - GRIP); };
+
+  function paint() {
+    const seen = cl(x, 0, TRAVEL);
+    const edge = seen + GRIP + cl(anchor - seen, 0, TRAVEL);
+    cap.style.clipPath = `inset(0 ${INNER - edge}px 0 0 round ${GR}px)`;
+    content.style.transform = `translateX(${(seen + edge) / 2 - INNER / 2}px)`;
+    const sq = 1 - Math.min(0.08, Math.max(0, -x) / 110);
+    cap.style.transform = `scale(${sq}, ${1 / sq})`;
+    cap.style.transformOrigin = `${seen}px 50%`;
+    say.style.opacity = cl(1 - seen / (TRAVEL * 0.55), 0, 1);
+    arrow.style.opacity = shown * cl(1 - (seen - TRAVEL * 0.55) / (TRAVEL * 0.4), 0, 1);
+    const pct = Math.round(seen / TRAVEL * 100);
+    if (pct !== lastPct) { lastPct = pct; cap.setAttribute('aria-valuenow', pct); cap.setAttribute('aria-valuetext', 'Slide to subscribe, ' + pct + '%'); }
+  }
+
+  function stop(k) { if (anims[k]) { cancelAnimationFrame(anims[k]); delete anims[k]; } }
+  // spring (default) or ease-out tween; one running animation per key
+  function run(key, from, to, o, set, done) {
+    stop(key);
+    if (o.spring && !reduce) {
+      const k = 520, m = 0.9, c = 2 * Math.sqrt(k * m) * (1 - (o.bounce || 0));
+      let p = from, v = o.vel || 0, last = performance.now();
+      const step = t => {
+        const dt = Math.min(0.032, Math.max(0, (t - last) / 1000)); last = t;
+        for (let i = 0; i < 4; i++) { const a = (-k * (p - to) - c * v) / m; v += a * dt / 4; p += v * dt / 4; }
+        set(p);
+        if (Math.abs(p - to) < 0.05 && Math.abs(v) < 5) { set(to); delete anims[key]; if (done) done(); return; }
+        anims[key] = requestAnimationFrame(step);
+      };
+      anims[key] = requestAnimationFrame(step);
+    } else {
+      const ms = reduce ? 150 : (o.ms || 200), t0 = performance.now() + (o.delay || 0);
+      const step = t => {
+        const u = cl((t - t0) / ms, 0, 1), e = 1 - Math.pow(1 - u, 3);
+        set(from + (to - from) * e);
+        if (u >= 1) { delete anims[key]; if (done) done(); return; }
+        anims[key] = requestAnimationFrame(step);
+      };
+      anims[key] = requestAnimationFrame(step);
+    }
+  }
+  const setX = v => { x = v; paint(); };
+  const goHome = vel => run('x', x, 0, { spring: true, bounce: 0.38, vel: Math.min(0, vel || 0) }, setX);
+  const setPhase = p => { phase = p; root.dataset.phase = p; sr.textContent = p === 'pending' ? 'Working' : p === 'done' ? 'You\u2019ll be redirected' : p === 'error' ? errEl.textContent : ''; };
+  const retrigger = cls => { track.classList.remove(cls); void track.offsetWidth; track.classList.add(cls); };
+
+  async function getCheckoutUrl() {
+    if (info && info.checkoutUrl) return info.checkoutUrl;
+    throw new Error('Payments not set up yet');
+  }
+
+  function resolve(url, viaKey) {
+    setPhase('done');
+    anchor = x;
+    run('x', x, 0, { spring: true }, setX);          // the pill unfurls across the whole track
+    if (!viaKey && !reduce) retrigger('sp-dip');
+    setTimeout(() => { location.href = url; }, REDIRECT_DELAY);
+  }
+
+  function reject(err) {
+    errEl.textContent = (err && err.message) || 'Something went wrong';
+    setPhase('error');
+    run('shown', shown, 1, { ms: 200, delay: 120 }, v => { shown = v; paint(); });
+    if (!reduce) retrigger('sp-shake');
+    setTimeout(() => { if (!drag && phase === 'error') goHome(0); }, 300);
+    errTimer = setTimeout(() => { if (phase === 'error') setPhase('idle'); }, 2200);
+  }
+
+  function commit(viaKey) {
+    clearTimeout(errTimer);
+    stop('x'); x = TRAVEL; paint();
+    setPhase('pending');
+    run('shown', shown, 0, { ms: 200 }, v => { shown = v; paint(); });
+    const t0 = performance.now();
+    const later = fn => setTimeout(fn, Math.max(0, MIN_PENDING - (performance.now() - t0)));
+    getCheckoutUrl().then(url => later(() => resolve(url, viaKey)), err => later(() => reject(err)));
+  }
+
+  const busy = () => phase === 'pending' || phase === 'done';
+
+  track.addEventListener('pointerdown', e => {
+    if (drag || busy() || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    measure(); stop('x');
+    drag = { id: e.pointerId, grab: null, moved: false, hist: [] };
+    root.dataset.held = '';
+    try { track.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  track.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const at = e.clientX - track.getBoundingClientRect().left;
+    if (drag.grab === null) { drag.grab = at - x; return; }
+    const next = cl(at - drag.grab, 0, TRAVEL);
+    if (Math.abs(next - x) > 0.5) drag.moved = true;
+    drag.hist.push([e.timeStamp, next]); if (drag.hist.length > 4) drag.hist.shift();
+    x = next; paint();
+  });
+  const release = e => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const g = drag; drag = null; delete root.dataset.held;
+    try { track.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (x >= TRAVEL) commit(false);
+    else if (g.moved) {
+      const h = g.hist, vel = h.length > 1 ? (h[h.length - 1][1] - h[0][1]) / Math.max(1, h[h.length - 1][0] - h[0][0]) * 1000 : 0;
+      goHome(vel);
+    }
+  };
+  track.addEventListener('pointerup', release);
+  track.addEventListener('pointercancel', release);
+
+  cap.addEventListener('keydown', e => {
+    if (busy()) return;
+    const step = TRAVEL / 10;
+    if (e.key === 'End') { e.preventDefault(); commit(true); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); stop('x'); const n = Math.min(TRAVEL, x + step); setX(n); if (n >= TRAVEL) commit(true); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); stop('x'); setX(Math.max(0, x - step)); }
+    else if (e.key === 'Home' || e.key === 'Escape') { e.preventDefault(); stop('x'); setX(0); }
+  });
+
+  measure(); paint();
+  if (window.ResizeObserver) new ResizeObserver(() => { measure(); paint(); }).observe(root);
+}
+// coming back from the checkout with the back button: show a fresh slider
+window.addEventListener('pageshow', e => { if (e.persisted) { const r = document.querySelector('#slidepay'); if (r) { delete r.dataset.ready; delete r.dataset.phase; initSlidePay(); } } });
+
+load().then(() => { if (info && info.checkoutUrl && !info.isOwner) initSlidePay(); });
 </script>
 </body>
 </html>
