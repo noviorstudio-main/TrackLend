@@ -202,7 +202,10 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 @media (prefers-reduced-motion:reduce){.sp-spin svg{animation:spbreathe 1.4s ease-in-out infinite;animation-play-state:paused}.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}@keyframes spbreathe{0%,100%{opacity:1}50%{opacity:.4}}.sp-dip,.sp-shake{animation:none}}
 /* getting started checklist (home) */
 .gs{text-align:center}
-.gs-list{display:flex;flex-direction:column;align-items:center;gap:2px}
+.hw-gs{min-height:100%;display:flex;flex-direction:column}
+.hw-gs>.gs{flex:1;display:flex;flex-direction:column;justify-content:center;padding-bottom:8px}
+.gs h2{margin:0 0 8px}
+.gs-list{width:fit-content;max-width:100%;margin:0 auto;display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .gs-row{--gs-ink:#fff;--gs-check:#0b0b0f;display:inline-flex;align-items:center;justify-content:center;gap:12px;width:auto;max-width:100%;min-height:44px;padding:0 6px;background:none;border:0;text-align:left;cursor:pointer;color:var(--text);transition:transform .16s cubic-bezier(.23,1,.32,1)}
 :root[data-theme="light"] .gs-row{--gs-ink:#0b0b0f;--gs-check:#fff}
 .gs-row:active:not(.on){transform:scale(.98)}
@@ -492,10 +495,10 @@ function vHome() {
     section = `<div class="${rev ? 'gs-in' : ''}"><h2>Due soon &amp; overdue</h2>
   ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}</div>`;
   }
-  return header('Tracklend') + `
+  return `<div class="${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('Tracklend') + `
   ${donut(lent, interest, out)}
   <div class="actions"><button class="btn p" data-act="new-loan">+ New loan</button><button class="btn homepay" data-act="new-pay">Record payment</button></div>
-  ${section}`;
+  ${section}</div>`;
 }
 function loanRow(l) {
   const c = Store.get('customers', l.customerId);
