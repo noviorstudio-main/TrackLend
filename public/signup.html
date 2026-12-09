@@ -42,10 +42,36 @@ input:focus{border-color:var(--mint)}
 .rate-row{display:flex;align-items:center;gap:0}
 .rate-row input{border-radius:10px 0 0 10px;border-right:0}
 .rate-suffix{min-height:48px;padding:0 14px;background:var(--panel);border:1px solid var(--line);border-radius:0 10px 10px 0;display:flex;align-items:center;color:var(--muted);font-size:16px;user-select:none;white-space:nowrap}
+.chk{display:flex;align-items:center;gap:10px;margin:12px 0 0;font-size:14px;color:var(--text);cursor:pointer;min-height:44px}
+.chk input{-webkit-appearance:none;appearance:none;width:22px;height:22px;min-height:0;flex:none;margin:0;padding:0;border:1.5px solid var(--muted);border-radius:6px;background:var(--panel);cursor:pointer;display:grid;place-items:center}
+.chk input:checked{background:#fff;border-color:#fff}
+.chk input:checked::after{content:"";width:6px;height:11px;border:solid #0E0F11;border-width:0 2.4px 2.4px 0;transform:rotate(45deg) translate(-1px,-1px)}
+:root[data-theme="light"] .chk input:checked{border-color:#0E0F11}
+#r:disabled{opacity:.4}
+.dialwrap{display:flex;justify-content:center;margin:4px 0 0}
+.comet-dial{position:relative;width:var(--cd-size);height:var(--cd-size);color:var(--text);--cd-accent:var(--text);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.comet-dial__ring{position:absolute;inset:0;display:block;width:100%;height:100%;border-radius:50%;outline:none;cursor:grab;touch-action:none}
+.comet-dial[data-dragging] .comet-dial__ring{cursor:grabbing}
+.comet-dial__track,.comet-dial__lit,.comet-dial__comet path{fill:none;stroke-linecap:round}
+.comet-dial__track{stroke:var(--text);opacity:.24}
+.comet-dial__lit{stroke:var(--cd-accent);opacity:.7}
+.comet-dial__comet path{stroke:var(--cd-accent)}
+.comet-dial__head{fill:var(--cd-accent)}
+.comet-dial__readout{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.comet-dial__value{pointer-events:auto;cursor:text}
+.comet-dial[data-disabled] .comet-dial__value{pointer-events:none}
+.comet-dial__input{width:3ch;min-height:0;padding:0;margin:0;border:0;border-bottom:2px solid var(--text);border-radius:0;background:transparent;color:inherit;font:inherit;letter-spacing:inherit;text-align:right;outline:none;font-variant-numeric:tabular-nums}
+.comet-dial__input:focus{border-color:var(--text)}
+.comet-dial__value{display:inline-flex;align-items:baseline;gap:.06em;font-size:var(--cd-figure);font-weight:500;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.comet-dial__unit{font-size:.5em;opacity:.5}
+.comet-dial[data-disabled]{opacity:.4}
+.comet-dial[data-disabled] .comet-dial__ring{cursor:default;pointer-events:none}
 .hint{color:var(--muted);font-size:12px;margin-top:6px;line-height:1.5}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:500;transition:transform .1s;margin-top:22px}
 .btn:active{transform:scale(.98)}
 .btn.p{background:var(--mint);color:var(--on-mint);border-color:var(--mint);font-weight:600}
+#go{background:#fff;color:#000;border-color:#fff}
+:root[data-theme="light"] #go{background:#000;color:#fff;border-color:#000}
 .btn:disabled{opacity:.6}
 .err{color:var(--red);font-size:13px;margin-top:12px;min-height:18px}
 .foot{text-align:center;margin-top:20px;color:var(--muted);font-size:13px}
@@ -60,22 +86,21 @@ input:focus{border-color:var(--mint)}
   <p class="sub">Set up your personal loan tracker — your data is private and only visible to you.</p>
 
   <form id="f" novalidate>
+    <label for="fn">Full name</label>
+    <input id="fn" name="fullName" type="text" autocomplete="name" autocapitalize="words">
+
     <label for="u">Username</label>
-    <input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. john or john@mybusiness">
+    <input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
 
     <label for="p">Password</label>
-    <input id="p" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+    <input id="p" name="password" type="password" autocomplete="new-password">
 
     <label for="p2">Confirm password</label>
-    <input id="p2" name="password2" type="password" autocomplete="new-password" placeholder="Repeat password">
+    <input id="p2" name="password2" type="password" autocomplete="new-password">
 
-    <label for="r">Your interest rate</label>
-    <div class="rate-row">
-      <input id="r" name="rate" type="number" inputmode="decimal" min="1" max="200" step="0.1" placeholder="e.g. 30" style="width:120px;flex:none">
-      <span class="rate-suffix">% flat per loan</span>
-    </div>
-    <div class="hint">This is what your app charges on each loan. You can change it later in Settings.<br>
-      Example: a R10 000 loan at <span id="rEx">30</span>% → repay <b id="rTotal">R13 000</b>.</div>
+    <label>Your interest rate</label>
+    <div class="dialwrap"><div id="dial"></div></div>
+    <label class="chk" for="noint"><input id="noint" type="checkbox"><span>No added interest</span></label>
 
     <button class="btn p" id="go" type="submit">Create account</button>
   </form>
@@ -87,33 +112,233 @@ input:focus{border-color:var(--mint)}
 const $  = s => document.querySelector(s);
 const err = m => { $('#err').textContent = m || ''; };
 
-// Live example update
-$('#r').addEventListener('input', () => {
-  const v = parseFloat($('#r').value);
-  if (!isNaN(v) && v > 0) {
-    $('#rEx').textContent = v;
-    $('#rTotal').textContent = 'R' + (10000 + 10000 * v / 100).toLocaleString('en-US');
+/* ===== Comet dial: vanilla port of React Bits CometDial (no dependencies) ===== */
+function createCometDial(root, opt) {
+  const o = Object.assign({ defaultValue: 30, min: 0, max: 100, step: 1, unit: '%', label: 'Level', size: 250, sweep: 320, thickness: 5, speed: 25, tapBounce: 0.2, flickBounce: 0.1, momentum: 1, cometReach: 180, cometWidth: 12 }, opt);
+  const { min, max, step, unit, size, sweep, thickness, cometReach, cometWidth, tapBounce, flickBounce, momentum } = o;
+  const R = 80, DEAD = 44, K = 12, V_FULL = 4, V_FLICK = 2, TAU_FOLLOW = 0.06, TAU_V = 0.05, DECEL = 0.99, DRAG_PX = 10, STALE_MS = 80;
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const range = Math.max(1e-9, max - min), gap = 360 - sweep, start = 90 + gap / 2, end = start + sweep;
+  const decimals = (String(step).split('.')[1] || '').length;
+  const k = 200 + clamp(o.speed, 0, 100) / 100 * 700, crit = 2 * Math.sqrt(k);
+  const snap = v => step > 0 ? clamp(Math.round((v - min) / step) * step + min, min, max) : clamp(v, min, max);
+  const pointAt = deg => { const a = deg * Math.PI / 180; return [100 + Math.cos(a) * R, 100 + Math.sin(a) * R]; };
+  const arcPath = (a0, a1) => { const p0 = pointAt(a0), p1 = pointAt(a1); return 'M ' + p0[0].toFixed(3) + ' ' + p0[1].toFixed(3) + ' A ' + R + ' ' + R + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + p1[0].toFixed(3) + ' ' + p1[1].toFixed(3); };
+  const velocityOf = h => h.length < 2 ? 0 : (h[h.length - 1][1] - h[0][1]) / Math.max(1, h[h.length - 1][0] - h[0][0]) * 1000;
+
+  // ---- build the markup ----
+  const NS = 'http://www.w3.org/2000/svg';
+  const sv = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const n in attrs) e.setAttribute(n, attrs[n]); return e; };
+  root.className = 'comet-dial';
+  root.style.setProperty('--cd-size', size + 'px');
+  root.style.setProperty('--cd-figure', Math.round(size * 0.16) + 'px');
+  const svg = sv('svg', { class: 'comet-dial__ring', viewBox: '0 0 200 200', role: 'slider', tabindex: '0', 'aria-label': o.label, 'aria-valuemin': min, 'aria-valuemax': max });
+  const lit = sv('path', { class: 'comet-dial__lit', 'stroke-width': thickness });
+  const cometG = sv('g', { class: 'comet-dial__comet' });
+  const comet = [];
+  for (let j = 0; j < K; j++) { const p = sv('path', {}); p.style.opacity = '0'; cometG.appendChild(p); comet.push(p); }
+  const head = sv('circle', { class: 'comet-dial__head', r: thickness * 1.8 });
+  svg.append(sv('path', { class: 'comet-dial__track', d: arcPath(start, end), 'stroke-width': thickness }), lit, cometG, head);
+  const readout = document.createElement('div');
+  readout.className = 'comet-dial__readout'; readout.setAttribute('aria-hidden', 'true');
+  const valueEl = document.createElement('span'); valueEl.className = 'comet-dial__value';
+  const figure = document.createElement('span'); figure.className = 'comet-dial__figure';
+  valueEl.appendChild(figure);
+  if (unit) { const u = document.createElement('span'); u.className = 'comet-dial__unit'; u.textContent = unit; valueEl.appendChild(u); }
+  readout.appendChild(valueEl);
+  root.append(svg, readout);
+
+  // ---- state ----
+  let target = clamp(o.defaultValue, min, max), disabled = false;
+  let r = target, rv = 0, springTo = null, springK = k, springC = crit;   // r = displayed reading, rv = its velocity
+  let grip = null, unbind = null, raf = 0, last = 0, v = 0, rPrev = null, text = '';
+
+  const stopReading = () => { springTo = null; rv = 0; };
+  const wake = () => { if (raf) return; last = performance.now(); rPrev = null; raf = requestAnimationFrame(paint); };
+  const launch = (to, bounce, velocity) => {
+    if (reduce) { r = to; stopReading(); wake(); return; }
+    springTo = to; springC = crit * (1 - clamp(bounce, 0, 0.9)); springK = k;
+    if (velocity !== undefined) rv = velocity;
+    wake();
+  };
+  const commit = to => { target = snap(to); };
+
+  function paint(now) {
+    const dt = clamp((now - last) / 1000, 0, 0.05);
+    last = now;
+    if (grip && grip.at != null) {
+      if (reduce) r = grip.at; else r += (grip.at - r) * (1 - Math.exp(-dt / TAU_FOLLOW));
+    } else if (springTo != null) {
+      const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+      for (let i = 0; i < n; i++) { rv += (-springK * (r - springTo) - springC * rv) * h; r += rv * h; }
+      if (Math.abs(r - springTo) < range * 1e-4 && Math.abs(rv) < range * 1e-3) { r = springTo; stopReading(); }
+    }
+    const vRaw = rPrev == null || dt === 0 || reduce ? 0 : (r - rPrev) / dt / range;
+    rPrev = r;
+    v += (vRaw - v) * (1 - Math.exp(-dt / TAU_V));
+    const s = clamp(Math.abs(v) / V_FULL, 0, 1), dir = Math.sign(v) || 1;
+    const f = clamp((r - min) / range, 0, 1), ang = start + f * sweep;
+    lit.setAttribute('d', f > 0.0005 ? arcPath(start, ang) : '');
+    const hp = pointAt(ang);
+    head.setAttribute('cx', hp[0].toFixed(3)); head.setAttribute('cy', hp[1].toFixed(3));
+    const seg = cometReach * s / K;
+    for (let j = 0; j < K; j++) {
+      const el = comet[j];
+      let a0 = dir > 0 ? ang - (j + 1) * seg : ang + j * seg;
+      let a1 = dir > 0 ? ang - j * seg : ang + (j + 1) * seg;
+      a0 = clamp(a0, start, end); a1 = clamp(a1, start, end);
+      if (seg < 0.01 || a1 - a0 < 0.01) { if (el.style.opacity !== '0') el.style.opacity = '0'; continue; }
+      const w = 1 - j / K;
+      el.setAttribute('d', arcPath(a0, a1));
+      el.setAttribute('stroke-width', (thickness + cometWidth * w * s).toFixed(2));
+      el.style.opacity = (w * s).toFixed(3);
+    }
+    const shown = clamp(r, min, max).toFixed(decimals);
+    if (shown !== text) { text = shown; figure.textContent = shown; svg.setAttribute('aria-valuenow', shown); }
+    svg.setAttribute('aria-valuetext', target + unit);
+    const moving = !!grip || springTo != null || Math.abs(v) > 0.002;
+    if (!moving) for (const el of comet) if (el.style.opacity !== '0') el.style.opacity = '0';
+    raf = moving ? requestAnimationFrame(paint) : 0;
   }
-});
+
+  // ---- input ----
+  const localPoint = (cx, cy) => { const b = svg.getBoundingClientRect(); return [(cx - b.left) / b.width * 200 - 100, (cy - b.top) / b.height * 200 - 100]; };
+  const angleAt = (cx, cy) => {
+    const p = localPoint(cx, cy);
+    let rel = ((Math.atan2(p[1], p[0]) * 180 / Math.PI) - start + 720) % 360;
+    if (rel > sweep) rel = grip && grip.side ? (grip.side === 'hi' ? sweep : 0) : (rel < sweep + gap / 2 ? sweep : 0);
+    else if (grip) grip.side = rel > sweep / 2 ? 'hi' : 'lo';
+    return min + rel / sweep * range;
+  };
+  const move = e => {
+    if (!grip || grip.id !== e.pointerId) return;
+    if (!grip.moved) {
+      if (Math.hypot(e.clientX - grip.x0, e.clientY - grip.y0) < DRAG_PX) return;
+      grip.moved = true; stopReading();
+    }
+    grip.at = angleAt(e.clientX, e.clientY);
+    grip.hist.push([performance.now(), grip.at]);
+    if (grip.hist.length > 4) grip.hist.shift();
+    commit(grip.at); wake();
+  };
+  const up = e => {
+    const g = grip;
+    if (!g || g.id !== e.pointerId) return;
+    grip = null;
+    if (unbind) { unbind(); unbind = null; }
+    root.removeAttribute('data-dragging');
+    try { svg.releasePointerCapture(e.pointerId); } catch (_) {}
+    if (!g.moved) { wake(); return; }
+    const stale = performance.now() - g.hist[g.hist.length - 1][0] > STALE_MS;
+    const vel = e.type === 'pointercancel' || stale ? 0 : velocityOf(g.hist);
+    const bounce = tapBounce + (flickBounce - tapBounce) * clamp(Math.abs(vel) / range / V_FLICK, 0, 1);
+    const to = snap((g.at != null ? g.at : target) + vel / 1000 * (DECEL / (1 - DECEL)) * momentum);
+    commit(to); launch(to, bounce, vel);
+  };
+  svg.addEventListener('pointerdown', e => {
+    if (disabled || grip || e.button > 0) return;
+    const p = localPoint(e.clientX, e.clientY);
+    if (Math.hypot(p[0], p[1]) < DEAD) return;
+    e.preventDefault();
+    try { svg.setPointerCapture(e.pointerId); } catch (_) {}
+    svg.focus({ preventScroll: true });
+    grip = { id: e.pointerId, at: null, hist: [], side: null, moved: false, x0: e.clientX, y0: e.clientY };
+    const at = angleAt(e.clientX, e.clientY);
+    grip.hist.push([performance.now(), at]);
+    root.setAttribute('data-dragging', '');
+    commit(at); launch(snap(at), tapBounce);
+    const onMove = ev => { if (ev.isTrusted) move(ev); };
+    const onUp = ev => { if (ev.isTrusted) up(ev); };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    unbind = () => { window.removeEventListener('pointermove', onMove); window.removeEventListener('pointerup', onUp); window.removeEventListener('pointercancel', onUp); };
+  });
+  svg.addEventListener('keydown', e => {
+    if (disabled) return;
+    const big = e.shiftKey ? 10 : 1;
+    let to;
+    switch (e.key) {
+      case 'ArrowRight': case 'ArrowUp': to = target + step * big; break;
+      case 'ArrowLeft': case 'ArrowDown': to = target - step * big; break;
+      case 'PageUp': to = target + step * 10; break;
+      case 'PageDown': to = target - step * 10; break;
+      case 'Home': to = min; break;
+      case 'End': to = max; break;
+      default: return;
+    }
+    e.preventDefault();
+    to = snap(to); stopReading(); r = to; commit(to); wake();
+  });
+
+  // ---- tap the number to type a value ----
+  let editing = null;
+  const closeEdit = apply => {
+    if (!editing) return;
+    const inp = editing; editing = null;
+    const n = parseInt(inp.value, 10);
+    inp.remove();
+    figure.style.display = '';
+    if (apply && !isNaN(n)) { const to = snap(n); stopReading(); commit(to); launch(to, tapBounce); }
+    text = ''; wake();
+  };
+  valueEl.addEventListener('click', () => {
+    if (disabled || editing || grip) return;
+    const inp = document.createElement('input');
+    inp.className = 'comet-dial__input';
+    inp.type = 'text'; inp.inputMode = 'numeric'; inp.maxLength = String(max).length;
+    inp.setAttribute('aria-label', o.label + ' value');
+    inp.value = String(target);
+    inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g, ''); });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); closeEdit(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); closeEdit(false); }
+    });
+    inp.addEventListener('blur', () => closeEdit(true));
+    editing = inp;
+    figure.style.display = 'none';
+    valueEl.insertBefore(inp, figure);
+    inp.focus(); inp.select();
+  });
+
+  paint(performance.now());
+  return {
+    get value() { return target; },
+    setDisabled(d) {
+      disabled = !!d;
+      if (disabled) closeEdit(false);
+      root.toggleAttribute('data-disabled', disabled);
+      svg.setAttribute('tabindex', disabled ? '-1' : '0');
+      if (disabled) svg.setAttribute('aria-disabled', 'true'); else svg.removeAttribute('aria-disabled');
+    }
+  };
+}
+
+const dial = createCometDial($('#dial'), { defaultValue: 30, min: 1, max: 100, step: 1, unit: '%', label: 'Interest rate', size: 210 });
+$('#noint').addEventListener('change', () => dial.setDisabled($('#noint').checked));
 
 $('#f').addEventListener('submit', async e => {
   e.preventDefault(); err('');
+  const fullName  = $('#fn').value.trim();
   const username  = $('#u').value.trim();
   const password  = $('#p').value;
   const password2 = $('#p2').value;
-  const rate      = parseFloat($('#r').value);
+  const noInterest = $('#noint').checked;
+  const rate      = noInterest ? 0 : dial.value;
   const go = $('#go'); go.disabled = true;
 
+  if (fullName.length < 2)              { err('Enter your full name.'); go.disabled = false; return; }
   if (username.length < 3)              { err('Username must be at least 3 characters.'); go.disabled = false; return; }
   if (password.length < 8)              { err('Password must be at least 8 characters.'); go.disabled = false; return; }
   if (password !== password2)           { err('Passwords do not match.'); go.disabled = false; return; }
-  if (isNaN(rate) || rate < 1 || rate > 200) { err('Enter your interest rate (1–200%).'); go.disabled = false; return; }
+  if (!noInterest && (isNaN(rate) || rate < 1 || rate > 200)) { err('Enter your interest rate (1–200%).'); go.disabled = false; return; }
 
   try {
     const r = await fetch('/api/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username, password, rate }),
+      body: JSON.stringify({ fullName, username, password, rate, noInterest }),
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) { err(j.error || 'Something went wrong (' + r.status + ')'); go.disabled = false; return; }
