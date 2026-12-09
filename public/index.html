@@ -226,6 +226,17 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 @keyframes gsout{to{opacity:0;transform:translateY(-6px)}}
 @keyframes gsin{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){.gs-fill,.gs-tick path,.gs-word,.gs-rule{transition:none}.gs-out,.gs-in{animation-duration:.01s}}
+/* trial countdown (home header) */
+.trial{display:inline-flex;align-items:baseline;gap:7px;color:var(--text);margin-left:12px}
+.trial-l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
+.trial.low{color:var(--red)}
+.tc{display:inline-flex;align-items:baseline;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px;font-weight:500;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tc-d{position:relative;display:inline-block;text-align:center}
+.tc-sz{visibility:hidden}
+.tc-win{position:absolute;top:-.3em;bottom:-.3em;left:0;right:0;overflow:hidden;pointer-events:none;-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 .3em,#000 calc(100% - .3em),transparent 100%);mask-image:linear-gradient(to bottom,transparent 0,#000 .3em,#000 calc(100% - .3em),transparent 100%)}
+.tc-strip{position:absolute;left:0;right:0;top:.3em;bottom:.3em}
+.tc-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;will-change:transform}
+.tc-s{display:inline-block;white-space:pre}
 </style>
 </head>
 <body>
@@ -241,6 +252,7 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 /* ============ USER CONFIG (rate is loaded from /api/me at startup) ============ */
 let RATE = 0.40;         // decimal, e.g. 0.30 for 30%
 let CURRENT_USER = '';
+let TRIAL_END = 0, CLOCK_SKEW = 0;   // free-trial end (ms) and server-vs-phone clock difference
 let IS_OWNER = false;   // true only for the owner account (shows the Admin button)   // username, shown in More tab
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const Store = {
@@ -260,6 +272,7 @@ const Store = {
       RATE = Number(me.rate) || 0.40;
       CURRENT_USER = me.username || '';
       IS_OWNER = !!me.isOwner;
+      if (me.access === 'trial' && me.trialEndsAt && !me.isOwner) { TRIAL_END = Date.parse(me.trialEndsAt) || 0; CLOCK_SKEW = me.serverTime ? me.serverTime - Date.now() : 0; }
       if (me.access === 'locked' && !me.isOwner) { location.replace('/billing'); return new Promise(() => {}); }
     }
     if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -405,7 +418,7 @@ function render(keepScroll) {
   else { S.view = null; html = ({ home: vHome, customers: vCustomers, loans: vLoans, payments: vPayments, more: vMore })[S.tab](); }
   m.innerHTML = html; m.scrollTop = keepScroll ? y : 0; tabbar();
   if (S.tab === 'more' && !S.view) { loadBio(); initSlidePay(); }
-  if (S.tab === 'home' && !S.view) gsAfter();
+  if (S.tab === 'home' && !S.view) { gsAfter(); trialMount(); }
   if (S.tab === 'payments' && !S.view) loadProofCounts();
   if (S.view && S.view.t === 'payment') loadProofs(S.view.id);
 }
@@ -494,7 +507,7 @@ function vHome() {
     section = `<div class="${rev ? 'gs-in' : ''}"><h2>Due soon &amp; overdue</h2>
   ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}</div>`;
   }
-  return `<div class="${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('Tracklend') + `
+  return `<div class="${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('Tracklend', trialHtml()) + `
   ${donut(lent, interest, out)}
   <div class="actions"><button class="btn p" data-act="new-loan">+ New loan</button><button class="btn homepay" data-act="new-pay">Record payment</button></div>
   ${section}</div>`;
@@ -930,6 +943,82 @@ function initSlidePay() {
 }
 // coming back from the checkout with the back button: show a fresh slider
 window.addEventListener('pageshow', e => { if (e.persisted && typeof S !== 'undefined' && S.tab === 'more' && !S.view) render(true); });
+
+/* ============ FREE TRIAL COUNTDOWN (vanilla port of React Bits Counter: rolling digits) ============ */
+let TRIAL = null;
+const trialLeft = () => TRIAL_END - (Date.now() + CLOCK_SKEW);
+function trialText(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000)), p = n => String(n).padStart(2, '0');
+  return Math.floor(t / 86400) + 'd ' + p(Math.floor(t % 86400 / 3600)) + ':' + p(Math.floor(t % 3600 / 60)) + ':' + p(t % 60);
+}
+function trialHtml() {
+  if (!TRIAL_END) return '';
+  return `<span class="trial${trialLeft() < 86400000 ? ' low' : ''}" id="trial" role="timer" aria-label="Free trial time left"><span class="trial-l">Trial</span><span class="tc" id="tc"></span></span>`;
+}
+function trialMount() {
+  const el = $('#tc');
+  if (!el) { TRIAL = null; return; }
+  const text = trialText(trialLeft());
+  const wrapN = o => ((o + 5) % 10 + 10) % 10 - 5;
+  const items = [...text].map((ch, i) => {
+    const span = document.createElement('span');
+    if (!/\d/.test(ch)) { span.className = 'tc-s'; span.textContent = ch; el.appendChild(span); return { sym: true, ch, el: span }; }
+    span.className = 'tc-d';
+    span.innerHTML = '<span class="tc-sz">0</span><span class="tc-win"><span class="tc-strip">' + Array.from({ length: 10 }, (_, n) => `<span class="tc-n">${n}</span>`).join('') + '</span></span>';
+    el.appendChild(span);
+    const it = { sym: false, el: span, nums: [...span.querySelectorAll('.tc-n')], pos: +ch, target: +ch, vel: 0, wait: 0, rank: i };
+    it.paint = () => it.nums.forEach((n, k) => { n.style.transform = `translateY(${(wrapN(k - it.pos) * 100).toFixed(2)}%)`; });
+    it.paint();
+    return it;
+  });
+  TRIAL = { el, items, text, raf: 0, last: 0 };
+}
+function trialRoll(T, next) {
+  // digits roll down as the time shrinks; the right-most digits go first
+  const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const moving = [];
+  T.items.forEach((it, i) => {
+    if (it.sym || it.ch === next[i]) return;
+    const to = +next[i], from = ((Math.round(it.target) % 10) + 10) % 10;
+    if (to === from) return;
+    if (document.hidden || reduced) { it.pos = it.target = to; it.vel = 0; it.paint(); return; }
+    it.target -= ((from - to) + 10) % 10;
+    moving.push(it);
+  });
+  moving.sort((a, b) => b.rank - a.rank).forEach((it, o) => { it.wait = o * 0.04; });
+  T.text = next;
+  if (moving.length && !T.raf) { T.last = performance.now(); T.raf = requestAnimationFrame(function step(now) {
+    T.raf = 0;
+    const dt0 = Math.min(0.05, (now - T.last) / 1000); T.last = now;
+    const omega = 2 * Math.PI / 0.7, zeta = 0.8;
+    let busy = false;
+    T.items.forEach(it => {
+      if (it.sym) return;
+      let left = dt0;
+      if (it.wait > 0) { const u = Math.min(it.wait, left); it.wait -= u; left -= u; }
+      if (left > 0) { const n = Math.ceil(left * 240), dt = left / n; for (let k = 0; k < n; k++) { it.vel += (-omega * omega * (it.pos - it.target) - 2 * zeta * omega * it.vel) * dt; it.pos += it.vel * dt; } }
+      if (it.wait <= 0 && Math.abs(it.pos - it.target) < 0.002 && Math.abs(it.vel) < 0.02) { it.target = ((Math.round(it.target) % 10) + 10) % 10; it.pos = it.target; it.vel = 0; }
+      else busy = true;
+      it.paint();
+    });
+    if (busy) T.raf = requestAnimationFrame(step);
+  }); }
+}
+let trialGone = false;
+function trialTick() {
+  if (!TRIAL_END || trialGone) return;
+  const left = trialLeft();
+  if (left <= 0) { trialGone = true; location.replace('/billing'); return; }   // trial over: the account is locked, go pay
+  const box = $('#trial');
+  if (box) box.classList.toggle('low', left < 86400000);
+  if (!TRIAL || !document.body.contains(TRIAL.el)) return;
+  const next = trialText(left);
+  if (next.length !== TRIAL.items.length) { TRIAL.el.innerHTML = ''; trialMount(); return; }
+  TRIAL.items.forEach((it, i) => { if (it.sym) return; it.ch = TRIAL.text[i]; });
+  if (next !== TRIAL.text) trialRoll(TRIAL, next);
+}
+setInterval(trialTick, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && TRIAL && document.body.contains(TRIAL.el)) { TRIAL.el.innerHTML = ''; trialMount(); trialTick(); } });
 
 /* ============ SHEETS & FORMS ============ */
 function openSheet(title, html) {
