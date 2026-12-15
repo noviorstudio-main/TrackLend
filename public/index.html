@@ -31,6 +31,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-famil
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
 button,input,select,textarea{font:inherit;color:inherit}
 .sb-brand{display:none}
+.sb-sub{display:none}
 .t-d{display:none}
 #app{height:100%;display:flex;flex-direction:column;max-width:600px;margin:0 auto}
 #main{flex:1;overflow-y:auto;padding:calc(var(--sat) + 14px) calc(var(--sar) + 16px) 24px calc(var(--sal) + 16px);-webkit-overflow-scrolling:touch}
@@ -305,6 +306,11 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
   #sheet{align-items:center;padding:24px}
   .sheetbox{max-width:520px;border:1px solid var(--line);border-radius:16px;max-height:88%;padding:22px 24px}
   #toast{bottom:28px}
+  /* More: sub-menu in the sidebar listing everything on the More page */
+  .sb-sub{display:flex;flex-direction:column;gap:2px;margin:2px 0 8px 27px;padding-left:10px;border-left:1.5px solid var(--line2)}
+  #tabbar .sb-sub button{min-height:36px;padding:0 12px;font-size:13px;font-weight:400;border-radius:8px;box-shadow:none;background:none}
+  #tabbar .sb-sub button:hover{background:var(--panel);color:var(--text)}
+  #tabbar .sb-sub button.cur{color:var(--text);background:var(--panel)}
   /* dashboard title on desktop */
   .t-m{display:none}.t-d{display:inline}
   /* trial countdown sits in the top-right corner of the screen */
@@ -495,9 +501,11 @@ const ICONS = {
   payments: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10c0-1.4 1.3-2 3-2s3 .8 3 2-1.3 1.8-3 2-3 .8-3 2 1.3 2 3 2 3-.6 3-2"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>'
 };
+const MORE_SECS = ['Account', 'Interest rate', 'Appearance', 'Billing', 'Security', 'Export &amp; backup', 'Data'];
 function tabbar() {
   const names = { home: 'Home', customers: 'Customers', loans: 'Loans', payments: 'Payments', more: 'More' };
-  $('#tabbar').innerHTML = '<div class="sb-brand"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>' + Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`).join('');
+  $('#tabbar').innerHTML = '<div class="sb-brand"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>' + Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`
+    + (k === 'more' && S.tab === 'more' ? `<div class="sb-sub">${MORE_SECS.map((t, i) => `<button type="button" data-act="more-go" data-i="${i}" class="${bmOpen.has(i) ? 'cur' : ''}">${t}</button>`).join('')}</div>` : '')).join('');
 }
 function render(keepScroll) {
   const v = S.view, m = $('#main'), y = m.scrollTop;
@@ -1364,7 +1372,14 @@ document.addEventListener('click', e => {
       a.setAttribute('aria-expanded', open);
       sec.querySelector('.bm-fold').inert = !open;
       if (open) bmActive = i; else if (bmActive === i) { const l = [...bmOpen]; bmActive = l.length ? l[l.length - 1] : -1; }
-      bmPlace(true);
+      bmPlace(true); tabbar();
+      break;
+    }
+    case 'more-go': {
+      const i = +d.i;
+      S.tab = 'more'; S.view = null; S.back = null; bmOpen = new Set([i]); bmActive = i;
+      render();
+      const sec = document.querySelectorAll('.bm-sec')[i]; if (sec) sec.scrollIntoView({ block: 'nearest' });
       break;
     }
     case 'billing': location.href = '/billing'; break;
