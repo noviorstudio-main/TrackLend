@@ -77,9 +77,38 @@ input:focus{border-color:var(--mint)}
 .foot{text-align:center;margin-top:20px;color:var(--muted);font-size:13px}
 .foot a{color:var(--mint);text-decoration:none}
 [hidden]{display:none!important}
+/* new look: phones = card that slides down from the top, desktop (768px+) = branded split screen */
+.brandpane{display:none}
+body.slide{display:flex;min-height:100vh;min-height:100dvh;padding:calc(var(--sat) + 20px) calc(var(--sar) + 16px) calc(var(--sab) + 20px) calc(var(--sal) + 16px)}
+body.slide main{width:100%;max-width:380px;margin:auto;padding:24px 20px 22px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 40px rgba(0,0,0,.28);animation:cardDrop .4s cubic-bezier(.2,.8,.3,1) both}
+:root[data-theme="light"] body.slide main{box-shadow:0 14px 34px rgba(26,27,30,.12)}
+body.slide .logo{margin-bottom:22px}
+body.slide #p2{margin-bottom:0}
+@keyframes cardDrop{from{transform:translateY(-100vh)}to{transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){body.slide main{animation:none}}
+body.desk{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100vh;min-height:100dvh}
+body.desk .brandpane{display:flex;flex-direction:column;justify-content:space-between;position:sticky;top:0;height:100vh;height:100dvh;padding:48px 56px;border-right:1px solid var(--line);background:radial-gradient(circle at 18% 12%,color-mix(in srgb,var(--mint) 20%,transparent),transparent 55%),radial-gradient(circle at 90% 100%,color-mix(in srgb,var(--mint) 9%,transparent),transparent 50%),var(--panel)}
+body.desk .brandpane .logo{margin:0;font-size:24px}
+body.desk .brandpane .logoimg{height:26px}
+body.desk .pitch h2{font-size:clamp(28px,3vw,42px);line-height:1.12;letter-spacing:-.8px;font-weight:600;margin:0 0 14px;max-width:460px}
+body.desk .pitch p{margin:0;color:var(--muted);font-size:16px}
+body.desk .brandpane .small{color:var(--muted);font-size:12px}
+body.desk main{width:100%;max-width:440px;margin:auto;padding:40px 32px}
+body.desk main>.logo{display:none}
+body.desk h1{font-size:28px;letter-spacing:-.5px;margin-bottom:6px}
+body.desk .sub{font-size:14px}
+body.desk .btn:hover{filter:brightness(.94)}
+body.desk .btn:focus-visible,body.desk a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+@media (min-width:768px) and (max-width:979px){body.desk{grid-template-columns:1fr}body.desk .brandpane{display:none}body.desk main>.logo{display:flex}}
 </style>
 </head>
 <body>
+<script>document.body.className = window.matchMedia && matchMedia('(max-width:767px)').matches ? 'slide' : 'desk';</script>
+<aside class="brandpane" aria-hidden="true">
+  <div class="logo"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>
+  <div class="pitch"><h2>Start tracking your loans in minutes.</h2><p>Your data is private and only visible to you.</p></div>
+  <div class="small">&copy; TrackLend</div>
+</aside>
 <main>
   <div class="logo"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>
   <h1>Create account</h1>
