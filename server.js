@@ -253,7 +253,8 @@ app.post('/api/login', small, h(async (req, res) => {
 // --- signup ---
 app.post('/api/signup', small, h(async (req, res) => {
   if (blocked(req)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  const { username = '', password = '', rate, noInterest = false, fullName = '' } = req.body || {};
+  const { username = '', password = '', rate, noInterest = false, fullName = '', acceptedTerms = false } = req.body || {};
+  if (acceptedTerms !== true) return res.status(400).json({ error: 'You must accept the terms and conditions to create an account.' });
   const uname = username.trim();
   const fname = String(fullName).trim().replace(/\s+/g, ' ');
   if (fname.length < 2 || fname.length > 80) return res.status(400).json({ error: 'Enter your full name.' });
@@ -332,7 +333,7 @@ app.post('/api/passkey/login/verify', small, h(async (req, res) => {
 }));
 
 /* ============ AUTH GATE ============ */
-const PUBLIC_PATHS = new Set(['/manifest.webmanifest', '/sw.js', '/logo.png', '/signup']);
+const PUBLIC_PATHS = new Set(['/manifest.webmanifest', '/sw.js', '/logo.png', '/signup', '/terms.pdf']);
 app.use((req, res, next) => {
   if (PUBLIC_PATHS.has(req.path) || req.path.startsWith('/icons/') || authed(req)) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Login required' });
