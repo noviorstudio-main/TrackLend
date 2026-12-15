@@ -65,6 +65,12 @@ body.hung .btn{min-height:44px}
 body.hung form .btn{margin-top:14px}
 body.hung .err{margin-top:8px;min-height:16px}
 body.hung .foot{margin-top:8px}
+/* mobile (phones): a plain card that slides down from the top, no 3D lanyard */
+body.slide{display:flex;min-height:100vh;min-height:100dvh;height:auto;padding:calc(var(--sat) + 20px) calc(var(--sar) + 16px) calc(var(--sab) + 20px) calc(var(--sal) + 16px)}
+body.slide #cardui{width:100%;max-width:380px;min-height:0;margin:auto;padding:24px 20px 22px;background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 40px rgba(0,0,0,.28);animation:cardDrop .4s cubic-bezier(.2,.8,.3,1) both}
+:root[data-theme="light"] body.slide #cardui{box-shadow:0 14px 34px rgba(26,27,30,.12)}
+@keyframes cardDrop{from{transform:translateY(-100vh)}to{transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){body.slide #cardui{animation:none}}
 </style>
 </head>
 <body class="loading">
@@ -91,6 +97,8 @@ body.hung .foot{margin-top:8px}
   </div>
 </main>
 <script>
+var IS_PHONE = window.matchMedia && matchMedia('(max-width:767px)').matches;
+if (IS_PHONE) document.body.className = 'slide';
 setTimeout(function(){ if (document.body.classList.contains('loading')) document.body.className = 'flat'; }, 6000);
 </script>
 <script>
@@ -643,7 +651,7 @@ async function initLanyard() {
   resize();
   window.__lanyardReady = true;
 }
-initLanyard().catch(function (e) {
+(IS_PHONE ? Promise.resolve() : initLanyard()).catch(function (e) {
   console.error('Lanyard unavailable, using the plain form:', e);
   var c = document.getElementById('lanyard'); if (c) c.innerHTML = '';
   var o = document.getElementById('cardui'); if (o) { o.removeAttribute('style'); }
