@@ -30,8 +30,7 @@ var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('co
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:'Space Grotesk',system-ui,sans-serif;font-size:15px}
 .mono{font-family:'JetBrains Mono',ui-monospace,monospace}
 button,input,select,textarea{font:inherit;color:inherit}
-#desktop{display:none}
-@media (min-width:601px){#app{display:none!important}#desktop{display:flex;height:100%;align-items:center;justify-content:center;text-align:center;padding:24px;font-size:20px;color:var(--text)}}
+.sb-brand{display:none}
 #app{height:100%;display:flex;flex-direction:column;max-width:600px;margin:0 auto}
 #main{flex:1;overflow-y:auto;padding:calc(var(--sat) + 14px) calc(var(--sar) + 16px) 24px calc(var(--sal) + 16px);-webkit-overflow-scrolling:touch}
 .logo{display:flex;align-items:center;gap:9px;font-weight:700;font-size:20px;letter-spacing:-.3px}
@@ -265,10 +264,54 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
 .bm-kv span:first-child{color:var(--muted)}
 .bm-kv span:last-child{text-align:right;word-break:break-word}
 @media (prefers-reduced-motion:reduce){.bm-body,.bm-marker,.bm-head::after{transition:none}}
+
+/* ============ DESKTOP LAYOUT (768px and wider): sidebar + roomy content ============ */
+@media (min-width:768px){
+  #app{max-width:none;margin:0;flex-direction:row}
+  #tabbar{order:-1;flex:none;width:232px;flex-direction:column;justify-content:flex-start;gap:4px;border-top:0;border-right:1px solid var(--line);padding:calc(var(--sat) + 24px) 14px 24px 14px;overflow-y:auto}
+  .sb-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px;letter-spacing:-.3px;padding:0 14px 22px}
+  #tabbar button{flex:none;flex-direction:row;justify-content:flex-start;gap:12px;min-height:46px;padding:0 14px;font-size:14px;font-weight:500;border-radius:10px;transition:background .12s,color .12s}
+  #tabbar button:hover{background:var(--panel);color:var(--text)}
+  #tabbar button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
+  #main{padding:36px 40px 48px}
+  #main>*{max-width:1040px;margin-left:auto;margin-right:auto}
+  #main[data-v="detail"]>*,#main[data-v="more"]>*{max-width:680px}
+  #main[data-v="payments"]>*,#main[data-v="loans"]>*,#main[data-v="customers"]>*{max-width:860px}
+  #main .logo .logomark{display:none}
+  #main .logo{gap:0}
+  .top.topc .logo{width:auto}
+  .top.topc .ttl{position:static;transform:none}
+  .top{margin-bottom:22px}
+  h1{font-size:26px}
+  /* lists become card grids */
+  .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+  .list>.sres{grid-column:1/-1}
+  .row:hover{background:var(--press);border-color:var(--line2)}
+  .actions{max-width:440px}
+  .loanbar{max-width:660px}
+  .btn.addcust{width:auto;min-width:220px}
+  .stats{grid-template-columns:repeat(4,1fr)}
+  /* home: chart + actions on the left, due list on the right */
+  .home{display:grid;grid-template-columns:minmax(300px,420px) 1fr;column-gap:48px;align-content:start;min-height:0}
+  .home>.top{grid-column:1/-1}
+  .home>.donut{grid-column:1;max-width:400px;width:100%;margin:4px 0 14px}
+  .home>.actions{grid-column:1}
+  .home>:last-child:not(.top):not(.donut):not(.actions){grid-column:2;grid-row:2/span 2;align-self:start}
+  .home .list{grid-template-columns:1fr}
+  .gs{text-align:left}
+  .gs-list{margin:0}
+  /* sheets become centred dialogs */
+  #sheet{align-items:center;padding:24px}
+  .sheetbox{max-width:520px;border:1px solid var(--line);border-radius:16px;max-height:88%;padding:22px 24px}
+  #toast{bottom:28px}
+}
+@media (min-width:1280px){
+  #tabbar{width:248px}
+  #main{padding:44px 56px 56px}
+}
 </style>
 </head>
 <body>
-<div id="desktop">Tracklend is mobile-only for now. Open this on your phone.</div>
 <div id="app">
   <div id="main"></div>
   <nav id="tabbar"></nav>
@@ -436,7 +479,7 @@ const ICONS = {
 };
 function tabbar() {
   const names = { home: 'Home', customers: 'Customers', loans: 'Loans', payments: 'Payments', more: 'More' };
-  $('#tabbar').innerHTML = Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`).join('');
+  $('#tabbar').innerHTML = '<div class="sb-brand"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>' + Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`).join('');
 }
 function render(keepScroll) {
   const v = S.view, m = $('#main'), y = m.scrollTop;
@@ -445,6 +488,7 @@ function render(keepScroll) {
   else if (v && v.t === 'loan' && Store.get('loans', v.id)) html = vLoan(v.id);
   else if (v && v.t === 'payment' && Store.get('payments', v.id)) html = vPayment(v.id);
   else { S.view = null; html = ({ home: vHome, customers: vCustomers, loans: vLoans, payments: vPayments, more: vMore })[S.tab](); }
+  m.dataset.v = S.view ? 'detail' : S.tab;
   m.innerHTML = html; m.scrollTop = keepScroll ? y : 0; tabbar();
   if (S.tab === 'more' && !S.view) { loadBio(); initSlidePay(); bmInit(); }
   if (S.tab === 'home' && !S.view) { gsAfter(); trialMount(); }
@@ -536,7 +580,7 @@ function vHome() {
     section = `<div class="${rev ? 'gs-in' : ''}"><h2>Due soon &amp; overdue</h2>
   ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}</div>`;
   }
-  return `<div class="${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('Tracklend', trialHtml()) + `
+  return `<div class="home ${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('Tracklend', trialHtml()) + `
   ${donut(lent, interest, out)}
   <div class="actions"><button class="btn p" data-act="new-loan">+ New loan</button><button class="btn homepay" data-act="new-pay">Record payment</button></div>
   ${section}</div>`;
@@ -1339,6 +1383,7 @@ document.addEventListener('click', e => {
   }
 });
 $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeSheet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet').classList.contains('open')) closeSheet(); });
 document.addEventListener('submit', e => {
   const f = e.target.closest('form[data-form]'); if (!f) return;
   e.preventDefault();
