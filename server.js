@@ -168,6 +168,7 @@ app.set('trust proxy', 1);
 const KEY = crypto.createHash('sha256').update(SESSION_SECRET || `tl:${APP_PASSWORD}:${TURSO_AUTH_TOKEN}`).digest();
 const SESSION_MS  = 30 * 24 * 60 * 60 * 1000;
 const CHALLENGE_MS = 5 * 60 * 1000;
+const IDLE_MS = 11 * 60 * 1000; // auto-lock safety net: a session that makes no request for 11 min is dead. The app pings every minute while you use it and locks itself at 10 min (public/idle.js).
 
 const sign = payload => {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
@@ -194,11 +195,18 @@ const cookieOpts = (req, maxAge, p = '/') => ({ httpOnly: true, secure: req.secu
 
 // Session carries uid and rate so we avoid a DB hit on every request
 const startSession = (req, res, uid, rate) =>
-  res.cookie('tl_session', sign({ t: 's', uid, rate, exp: Date.now() + SESSION_MS }), cookieOpts(req, SESSION_MS));
+  res.cookie('tl_session', sign({ t: 's', uid, rate, exp: Date.now() + SESSION_MS, last: Date.now() }), cookieOpts(req, SESSION_MS));
 
 const getSession = req => {
   const p = unsign(cookies(req).tl_session);
-  return (p && p.t === 's' && p.uid) ? p : null;
+  if (!(p && p.t === 's' && p.uid)) return null;
+  if (p.last && Date.now() - p.last > IDLE_MS) return null;   // idle too long: logged out
+  return p;
+};
+// Slide the idle clock forward (called for app requests, not for static files)
+const touchSession = (req, res) => {
+  const p = getSession(req);
+  if (p) res.cookie('tl_session', sign({ ...p, last: Date.now() }), cookieOpts(req, SESSION_MS));
 };
 const authed    = req => !!getSession(req);
 const sessionUid  = req => getSession(req)?.uid;
@@ -335,7 +343,11 @@ app.post('/api/passkey/login/verify', small, h(async (req, res) => {
 /* ============ AUTH GATE ============ */
 const PUBLIC_PATHS = new Set(['/manifest.webmanifest', '/sw.js', '/logo.png', '/signup', '/terms.pdf']);
 app.use((req, res, next) => {
-  if (PUBLIC_PATHS.has(req.path) || req.path.startsWith('/icons/') || authed(req)) return next();
+  if (PUBLIC_PATHS.has(req.path) || req.path.startsWith('/icons/')) return next();
+  if (authed(req)) {
+    if (req.path.startsWith('/api/') || req.path === '/' || req.path === '/billing' || req.path === '/admin') touchSession(req, res);
+    return next();
+  }
   if (req.path.startsWith('/api/')) return res.status(401).json({ error: 'Login required' });
   res.redirect('/login');
 });
@@ -363,7 +375,7 @@ const getUser = async uid => {
 };
 const dropCache = uid => userCache.delete(uid);
 const LOCK_OK = p => p === '/billing' || p === '/billing.html' || p.startsWith('/api/billing') || p === '/api/me'
-  || p === '/api/logout' || p === '/sw.js' || p === '/logo.png' || p === '/manifest.webmanifest' || p.startsWith('/icons/');
+  || p === '/api/logout' || p === '/api/ping' || p === '/idle.js' || p === '/sw.js' || p === '/logo.png' || p === '/manifest.webmanifest' || p.startsWith('/icons/');
 
 app.use(h(async (req, res, next) => {
   const uid = sessionUid(req);
@@ -378,6 +390,9 @@ app.use(h(async (req, res, next) => {
 }));
 
 const ownerOnly = (req, res, next) => req.isOwner ? next() : res.status(403).json({ error: 'Not allowed' });
+
+// Keep-alive from public/idle.js while the person is active (the auth gate above already refreshed the idle clock)
+app.post('/api/ping', (req, res) => res.status(204).end());
 
 app.use(express.json({ limit: '10mb' }));
 
