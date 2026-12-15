@@ -311,6 +311,8 @@ label.btn{font-size:15px;color:#fff;margin:12px 0 0}
   #tabbar .sb-sub button{min-height:36px;padding:0 12px;font-size:13px;font-weight:400;border-radius:8px;box-shadow:none;background:none}
   #tabbar .sb-sub button:hover{background:var(--panel);color:var(--text)}
   #tabbar .sb-sub button.cur{color:var(--text);background:var(--panel)}
+  #tabbar button[data-v="more"]::after{content:'';margin-left:auto;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);opacity:.6;transition:transform .2s ease}
+  #tabbar button[data-v="more"].open::after{transform:rotate(45deg)}
   /* dashboard title on desktop */
   .t-m{display:none}.t-d{display:inline}
   /* trial countdown sits in the top-right corner of the screen */
@@ -501,11 +503,13 @@ const ICONS = {
   payments: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 10c0-1.4 1.3-2 3-2s3 .8 3 2-1.3 1.8-3 2-3 .8-3 2 1.3 2 3 2 3-.6 3-2"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>'
 };
+let moreMenuOpen = false;   // desktop sidebar: is the More dropdown unfolded
+const isDesktop = () => window.matchMedia('(min-width:768px)').matches;
 const MORE_SECS = ['Account', 'Interest rate', 'Appearance', 'Billing', 'Security', 'Export &amp; backup', 'Data'];
 function tabbar() {
   const names = { home: 'Home', customers: 'Customers', loans: 'Loans', payments: 'Payments', more: 'More' };
-  $('#tabbar').innerHTML = '<div class="sb-brand"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>' + Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}"><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`
-    + (k === 'more' && S.tab === 'more' ? `<div class="sb-sub">${MORE_SECS.map((t, i) => `<button type="button" data-act="more-go" data-i="${i}" class="${bmOpen.has(i) ? 'cur' : ''}">${t}</button>`).join('')}</div>` : '')).join('');
+  $('#tabbar').innerHTML = '<div class="sb-brand"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>' + Object.keys(names).map(k => `<button data-act="tab" data-v="${k}" class="${S.tab === k ? 'on' : ''}${k === 'more' && moreMenuOpen ? ' open' : ''}"${k === 'more' ? ` aria-haspopup="true" aria-expanded="${moreMenuOpen}"` : ''}><svg viewBox="0 0 24 24">${ICONS[k]}</svg>${names[k]}</button>`
+    + (k === 'more' && moreMenuOpen ? `<div class="sb-sub">${MORE_SECS.map((t, i) => `<button type="button" data-act="more-go" data-i="${i}" class="${S.tab === 'more' && bmOpen.has(i) ? 'cur' : ''}">${t}</button>`).join('')}</div>` : '')).join('');
 }
 function render(keepScroll) {
   const v = S.view, m = $('#main'), y = m.scrollTop;
@@ -1330,7 +1334,10 @@ document.addEventListener('click', e => {
       const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', next === 'light' ? '#F4F3EF' : '#0E0F11');
       break;
     }
-    case 'tab': if (d.v !== 'customers') { S.q = ''; S.search = false; } S.tab = d.v; S.view = null; S.back = null; render(); break;
+    case 'tab':
+      if (d.v === 'more' && isDesktop()) { moreMenuOpen = !moreMenuOpen; tabbar(); break; }   // desktop: More is a dropdown, it only opens/closes
+      moreMenuOpen = false;
+      if (d.v !== 'customers') { S.q = ''; S.search = false; } S.tab = d.v; S.view = null; S.back = null; render(); break;
     case 'cust': closeSheet(); S.back = S.view; S.view = { t: 'customer', id: d.id }; S.sub = 'overview'; S.tab = 'customers'; render(); break;
     case 'loan': S.back = S.view; S.view = { t: 'loan', id: d.id }; S.tab = S.view && S.back && S.back.t === 'customer' ? 'customers' : 'loans'; render(); break;
     case 'back': S.view = S.back && S.back.t !== (S.view && S.view.t) ? S.back : null; S.back = null; if (!S.view) S.tab = S.tab; render(); break;
@@ -1377,7 +1384,7 @@ document.addEventListener('click', e => {
     }
     case 'more-go': {
       const i = +d.i;
-      S.tab = 'more'; S.view = null; S.back = null; bmOpen = new Set([i]); bmActive = i;
+      S.tab = 'more'; S.view = null; S.back = null; bmOpen = new Set([i]); bmActive = i; moreMenuOpen = true;
       render();
       const sec = document.querySelectorAll('.bm-sec')[i]; if (sec) sec.scrollIntoView({ block: 'nearest' });
       break;
