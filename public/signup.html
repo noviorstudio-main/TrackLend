@@ -77,6 +77,27 @@ input:focus{border-color:var(--mint)}
 .foot{text-align:center;margin-top:20px;color:var(--muted);font-size:13px}
 .foot a{color:var(--mint);text-decoration:none}
 [hidden]{display:none!important}
+/* terms and conditions tick box + drop-down */
+.drop{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s ease,margin-top .3s ease}
+.drop.open{grid-template-rows:1fr;margin-top:8px}
+.drop>.dropin{min-height:0;overflow:hidden;visibility:hidden;transition:visibility 0s .3s}
+.drop.open>.dropin{visibility:visible;transition-delay:0s}
+.terms{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.terms-head{padding:12px 14px;border-bottom:1px solid var(--line);font-weight:600;font-size:14px}
+.terms-head span{display:block;margin-top:2px;color:var(--muted);font-size:12px;font-weight:400}
+.terms-body{max-height:240px;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:14px;font-size:13px;line-height:1.55}
+.terms-body h4{font-size:13.5px;font-weight:600;margin:16px 0 6px}
+.terms-body h4:first-child{margin-top:0}
+.terms-body p{margin:0 0 8px}
+.terms-body ul{margin:0 0 8px;padding-left:18px}
+.terms-body li{margin-bottom:4px}
+.terms-body a{color:var(--mint)}
+.terms-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line)}
+.terms-foot small{color:var(--muted);font-size:12px}
+.dl{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);text-decoration:none;font-weight:500;font-size:14px}
+.dl svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dl:hover{border-color:var(--mint)}
+@media (prefers-reduced-motion:reduce){.drop,.drop>.dropin{transition:none}}
 /* new look: phones = card that slides down from the top, desktop (768px+) = branded split screen */
 .brandpane{display:none}
 body.slide{display:flex;min-height:100vh;min-height:100dvh;padding:calc(var(--sat) + 20px) calc(var(--sar) + 16px) calc(var(--sab) + 20px) calc(var(--sal) + 16px)}
@@ -131,7 +152,64 @@ body.desk .btn:focus-visible,body.desk a:focus-visible{outline:2px solid var(--m
     <div class="dialwrap"><div id="dial"></div></div>
     <label class="chk" for="noint"><input id="noint" type="checkbox"><span>No added interest</span></label>
 
-    <button class="btn p" id="go" type="submit">Create account</button>
+    <label class="chk" for="terms"><input id="terms" type="checkbox" aria-controls="termsBox"><span>I accept Tracklend terms and conditions</span></label>
+    <div class="drop" id="termsBox">
+      <div class="dropin">
+        <div class="terms">
+          <div class="terms-head">Terms and Conditions<span>Last updated 15 December 2026</span></div>
+          <div class="terms-body" tabindex="0">
+            <h4>1. Agreeing to these terms</h4>
+            <p>By creating an account or using Tracklend, you agree to these Terms and Conditions. If you do not agree, do not use the platform.</p>
+            <p>In these terms, “Tracklend”, “we” and “us” mean the owner and operator of the Tracklend platform. “You” means the person or business that holds a Tracklend account. “Customer” means anyone you lend money to and record in Tracklend.</p>
+            <h4>2. What Tracklend is</h4>
+            <p>Tracklend is record-keeping software. It lets you record customers, loans, interest, due dates and the payments you receive, and it shows you balances and reminders.</p>
+            <p>Tracklend is not a lender, bank, credit provider, payment processor or debt collector. It does not give financial, legal or tax advice.</p>
+            <p>Interest, totals and outstanding balances are calculated from the information and interest rate you enter. You are responsible for checking that they are correct.</p>
+            <h4>3. Loans are between you and your customers</h4>
+            <p>Every loan is an agreement between you and your customer only. Tracklend is not a party to it.</p>
+            <p><b>No loan money passes through Tracklend.</b> We do not hold, send, receive, collect or transfer loan funds or repayments. You lend and collect directly from your customer, for example in cash or by bank transfer.</p>
+            <p>When you record a payment in Tracklend, it is only a note that you received money. Recording it does not move any money. In the same way:</p>
+            <ul><li>WhatsApp reminders open on your own device and are sent by you, not by Tracklend.</li><li>Proof-of-payment files are records you upload. We do not check or verify them.</li></ul>
+            <h4>4. No liability for lending losses</h4>
+            <p><b>You lend money at your own risk.</b> Tracklend is not responsible for any money you lend or fail to recover, including non-payment, late payment, fraud, disputes, or a customer who cannot or will not repay.</p>
+            <p>To the fullest extent the law allows, Tracklend is also not liable for losses that result from:</p>
+            <ul><li>lending decisions you make, with or without information shown in Tracklend</li><li>incorrect entries, or calculations based on data or rates you entered</li><li>data that is lost, delayed or unavailable</li><li>anything that happens between you and a customer</li></ul>
+            <p>If Tracklend is found liable to you for any reason, our total liability is limited to the subscription fees you paid in the 3 months before the claim.</p>
+            <h4>5. Subscription and payments</h4>
+            <p>The only money that goes through Tracklend is your subscription fee for using the platform. It is charged month to month and paid through Whop, a third-party payment provider. Whop’s own terms and privacy policy apply to that payment. Tracklend does not see or store your card details.</p>
+            <ul>
+              <li><b>Free trial.</b> New accounts get a 7-day free trial. When it ends, access is locked until you subscribe.</li>
+              <li><b>Monthly billing.</b> Your subscription renews each month until you cancel it. The price is shown at checkout before you pay.</li>
+              <li><b>Cancelling.</b> You can cancel through Whop at any time. You keep access until the end of the month you have already paid for.</li>
+              <li><b>Refunds.</b> Subscription fees are not refundable, except where the law requires it.</li>
+              <li><b>Unpaid or locked accounts.</b> If your trial has ended or your subscription is inactive, access is locked. Nothing is deleted. Your customers, loans and payments stay saved and return as soon as your subscription is active again.</li>
+              <li><b>No share of your loans.</b> Tracklend takes no fee, commission or share of the loans you make or the interest you earn.</li>
+            </ul>
+            <h4>6. Your responsibilities, data and privacy</h4>
+            <p>You are responsible for:</p>
+            <ul>
+              <li>entering accurate information and keeping your password and biometric login secure, because you are responsible for everything done on your account</li>
+              <li>following the laws that apply to your lending, including any registration, licensing, interest-rate and tax rules, such as the National Credit Act where it applies to you. Tracklend does not check this for you</li>
+              <li>having a lawful reason, and any consent needed, to record your customers’ personal information such as names, phone numbers and ID numbers, including under POPIA</li>
+              <li>not using Tracklend for anything unlawful, or to harass or threaten anyone</li>
+            </ul>
+            <p>Your data is private to your account. Tracklend stores it only so the platform can work for you, and does not sell it. You can export or back up your data at any time from the More tab, and we recommend you do so regularly.</p>
+            <h4>7. Availability, ending your account, changes and contact</h4>
+            <p>Tracklend is provided “as is”. We work to keep it available and accurate, but we do not promise it will always run without interruption or errors, and we may update or pause it for maintenance.</p>
+            <p>You can stop using Tracklend at any time. We may suspend or close an account that breaks these terms or is used unlawfully.</p>
+            <p>We may update these terms from time to time. The date at the top shows when they last changed. If you keep using Tracklend after a change, you accept the updated terms.</p>
+            <p>These terms are governed by the laws of the Republic of South Africa.</p>
+            <p>Questions about these terms: <a href="mailto:smorne47@gmail.com">smorne47@gmail.com</a></p>
+          </div>
+          <div class="terms-foot">
+            <small>Want to read it later?</small>
+            <a class="dl" href="/terms.pdf" download="Tracklend_Terms_and_Conditions.pdf"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg>Download PDF</a>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <button class="btn p" id="go" type="submit" disabled>Create account</button>
   </form>
   <div class="err" id="err" role="alert"></div>
 
@@ -347,6 +425,16 @@ function createCometDial(root, opt) {
 const dial = createCometDial($('#dial'), { defaultValue: 30, min: 1, max: 100, step: 1, unit: '%', label: 'Interest rate', size: 210 });
 $('#noint').addEventListener('change', () => dial.setDisabled($('#noint').checked));
 
+// Terms: the Create account button stays off until the box is ticked; ticking drops the document down
+const syncGo = () => { $('#go').disabled = !$('#terms').checked; };
+$('#terms').addEventListener('change', () => {
+  const open = $('#terms').checked;
+  $('#termsBox').classList.toggle('open', open);
+  syncGo();
+  if (open) setTimeout(() => $('#termsBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 320);
+});
+syncGo();
+
 $('#f').addEventListener('submit', async e => {
   e.preventDefault(); err('');
   const fullName  = $('#fn').value.trim();
@@ -356,23 +444,24 @@ $('#f').addEventListener('submit', async e => {
   const noInterest = $('#noint').checked;
   const rate      = noInterest ? 0 : dial.value;
   const go = $('#go'); go.disabled = true;
+  if (!$('#terms').checked) { err('You must accept the terms and conditions to create an account.'); syncGo(); return; }
 
-  if (fullName.length < 2)              { err('Enter your full name.'); go.disabled = false; return; }
-  if (username.length < 3)              { err('Username must be at least 3 characters.'); go.disabled = false; return; }
-  if (password.length < 8)              { err('Password must be at least 8 characters.'); go.disabled = false; return; }
-  if (password !== password2)           { err('Passwords do not match.'); go.disabled = false; return; }
-  if (!noInterest && (isNaN(rate) || rate < 1 || rate > 200)) { err('Enter your interest rate (1–200%).'); go.disabled = false; return; }
+  if (fullName.length < 2)              { err('Enter your full name.'); syncGo(); return; }
+  if (username.length < 3)              { err('Username must be at least 3 characters.'); syncGo(); return; }
+  if (password.length < 8)              { err('Password must be at least 8 characters.'); syncGo(); return; }
+  if (password !== password2)           { err('Passwords do not match.'); syncGo(); return; }
+  if (!noInterest && (isNaN(rate) || rate < 1 || rate > 200)) { err('Enter your interest rate (1–200%).'); syncGo(); return; }
 
   try {
     const r = await fetch('/api/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fullName, username, password, rate, noInterest }),
+      body: JSON.stringify({ fullName, username, password, rate, noInterest, acceptedTerms: true }),
     });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { err(j.error || 'Something went wrong (' + r.status + ')'); go.disabled = false; return; }
+    if (!r.ok) { err(j.error || 'Something went wrong (' + r.status + ')'); syncGo(); return; }
     location.replace('/');
-  } catch (x) { err('Could not reach the server. Check your connection.'); go.disabled = false; }
+  } catch (x) { err('Could not reach the server. Check your connection.'); syncGo(); }
 });
 </script>
 </body>
