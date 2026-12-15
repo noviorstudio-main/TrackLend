@@ -79,6 +79,19 @@ input:focus{border-color:var(--mint)}
 @keyframes spdip{0%,100%{transform:scale(1)}62%{transform:scale(.974)}}
 @keyframes spshake{0%,100%{transform:translateX(0)}15%{transform:translateX(-5px)}30%{transform:translateX(5px)}50%{transform:translateX(-3px)}70%{transform:translateX(3px)}85%{transform:translateX(-1px)}}
 @media (prefers-reduced-motion:reduce){.sp-spin svg{animation:spbreathe 1.4s ease-in-out infinite;animation-play-state:paused}.sp[data-phase="pending"] .sp-spin svg{animation-play-state:running}@keyframes spbreathe{0%,100%{opacity:1}50%{opacity:.4}}.sp-dip,.sp-shake{animation:none}}
+
+/* ===== desktop (768px+) ===== */
+@media (min-width:768px){
+  main{max-width:920px;padding:48px 40px 56px;display:grid;grid-template-columns:1fr 1fr;column-gap:28px;align-content:start}
+  main>.top,main>h1,main>.banner{grid-column:1/-1}
+  h1{font-size:28px}
+  main>.card{grid-column:1;align-self:start}
+  #pay{grid-column:2}
+  #pay h1{margin-top:0!important;font-size:20px}
+  #nosetup{grid-column:2}
+  #check{grid-column:1;margin-top:0}
+  .btn:hover{border-color:var(--mint)}
+}
 </style>
 </head>
 <body>
