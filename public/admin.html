@@ -47,6 +47,24 @@ input:focus{border-color:var(--mint)}
 .note input{min-height:40px;font-size:14px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--sab) + 24px);background:var(--panel);border:1px solid var(--mint);padding:10px 16px;border-radius:10px;display:none;max-width:90%;font-size:14px}
 .empty{text-align:center;color:var(--muted);padding:30px;border:1px dashed var(--line);border-radius:12px}
+
+/* ===== desktop (768px+) ===== */
+@media (min-width:768px){
+  main{max-width:1080px;padding:40px 40px 56px}
+  h1{font-size:28px}
+  .sub{max-width:640px;font-size:14px}
+  .stats{gap:12px;margin-bottom:18px}
+  .stat{padding:16px 18px}.stat b{font-size:28px}
+  #q{max-width:360px}
+  .tabs{margin:16px 0}
+  #list{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;align-items:start}
+  .u{margin-bottom:0}
+  .empty{grid-column:1/-1}
+  .chip:hover,.btn:hover{border-color:var(--mint)}
+  .btn.unlock:hover{filter:brightness(1.06)}
+  #toast{bottom:28px}
+}
+@media (min-width:1280px){#list{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
