@@ -51,6 +51,7 @@ form .btn{margin-top:18px}
 .err{color:var(--red);font-size:13px;margin-top:14px;min-height:18px}
 .foot{text-align:center;margin-top:20px;color:var(--muted);font-size:13px}
 [hidden]{display:none!important}
+.notice{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:10px;padding:10px 12px;margin:0 0 16px;font-size:13px;line-height:1.45}
 /* 3D lanyard: the form hangs on the card */
 body.hung{overflow:hidden}
 body.hung #lanyard{display:block;position:fixed;left:0;top:0;width:100%;height:100vh;height:100dvh}
@@ -102,6 +103,8 @@ body.slide #cardui{width:100%;max-width:380px;min-height:0;margin:auto;padding:2
   <div class="deskhead"><h1>Welcome back</h1><p>Log in to your account</p></div>
   <div class="logo"><span class="logomark"><img class="logoimg" src="/logo.png" alt=""></span>Tracklend</div>
 
+  <div class="notice" id="notice" role="status" hidden>For your security you were logged out after 10 minutes of inactivity.</div>
+
   <button id="bio" class="btn p" type="button" hidden>
     <svg viewBox="0 0 24 24"><path d="M12 11v3a8 8 0 0 1-1.5 4.7"/><path d="M8 11a4 4 0 0 1 8 0v2.5a12 12 0 0 1-2 6.5"/><path d="M5 12a7 7 0 0 1 14 0c0 2-.3 3.8-.9 5.4"/><path d="M5 16.5c.1.8.2 1.4.4 2"/><path d="M8.5 5.2A9 9 0 0 1 21 12"/></svg>
     Log in with biometrics
@@ -137,6 +140,7 @@ async function post(url, body) {
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong (' + r.status + ')'); e.code = j.code; throw e; }
   return j;
 }
+if (new URLSearchParams(location.search).has('locked')) { $('#notice').hidden = false; history.replaceState(null, '', '/login'); }
 const flag = { get: () => { try { return localStorage.getItem('tracklend-bio') === '1'; } catch (e) { return false; } },
                set: v => { try { v ? localStorage.setItem('tracklend-bio', '1') : localStorage.removeItem('tracklend-bio'); } catch (e) {} } };
 
