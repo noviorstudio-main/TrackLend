@@ -235,10 +235,33 @@ input[readonly].locked{opacity:.75}
 @keyframes gsin{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){.gs-fill,.gs-tick path,.gs-word,.gs-rule{transition:none}.gs-out,.gs-in{animation-duration:.01s}}
 /* month selector (dashboard header, paying customers) + month label */
-.msel-w{position:relative;display:inline-flex;margin-left:12px}
-.msel-w::after{content:'';position:absolute;right:12px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
-.msel{appearance:none;-webkit-appearance:none;min-height:36px;padding:0 32px 0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:13px;font-weight:500;cursor:pointer;max-width:100%}
-.msel:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.msel-w{display:inline-flex;margin-left:12px}
+.msel{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 12px 0 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--text);font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;max-width:100%;box-shadow:0 1px 2px rgba(0,0,0,.18);transition:border-color .12s,background .12s,transform .1s}
+.msel svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.msel svg:first-child{color:var(--mint)}
+.msel svg:last-child{width:15px;height:15px;color:var(--muted);transition:transform .18s}
+.msel[aria-expanded="true"] svg:last-child{transform:rotate(180deg)}
+.msel:active{transform:scale(.98)}
+.msel:focus-visible,.mpop button:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.mback{position:fixed;inset:0;z-index:90;background:var(--scrim);animation:mfade .18s ease both}
+.mpop{position:fixed;z-index:91;left:0;right:0;bottom:0;padding:10px 16px calc(var(--sab) + 18px);background:var(--card);border-top:1px solid var(--line2);border-radius:20px 20px 0 0;box-shadow:0 -12px 40px rgba(0,0,0,.35);animation:msheet .26s cubic-bezier(.2,.8,.3,1) both;outline:0}
+.mp-grab{width:38px;height:4px;border-radius:4px;background:var(--line2);margin:2px auto 12px}
+.mp-all{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:15px;font-weight:600;cursor:pointer;text-align:left;align-items:center}
+.mp-all small{color:var(--muted);font-size:12px;font-weight:400}
+.mp-all.on,.mp-m.on{background:var(--mint);border-color:var(--mint);color:var(--on-mint)}
+.mp-all.on small{color:inherit;opacity:.8}
+.mp-year{display:flex;align-items:center;justify-content:space-between;margin:14px 2px 8px}
+.mp-year b{font-size:15px;font-weight:600}
+.mp-nav{width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font-size:20px;line-height:1;cursor:pointer}
+.mp-nav:disabled,.mp-m:disabled{opacity:.3;cursor:default}
+.mp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mp-m{position:relative;min-height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:14px;font-weight:500;cursor:pointer;transition:background .12s,border-color .12s}
+.mp-m.now:not(.on)::after{content:'';position:absolute;bottom:6px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--mint)}
+.mp-now{display:block;width:100%;margin-top:12px;min-height:44px;border:0;background:none;color:var(--mint);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+@keyframes mfade{from{opacity:0}to{opacity:1}}
+@keyframes msheet{from{transform:translateY(100%)}to{transform:translateY(0)}}
+@keyframes mdrop{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.mback,.mpop{animation:none}}
 .mlabel{display:none}
 .mbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:13px;line-height:1.4}
 .mbar .btn{min-height:36px;padding:0 12px;font-size:13px}
@@ -329,7 +352,11 @@ input[readonly].locked{opacity:.75}
   .t-m{display:none}.t-d{display:inline}
   /* trial countdown sits in the top-right corner of the screen */
   .trial{position:fixed;top:51px;right:40px;margin:0;z-index:20}
-  .msel-w{position:fixed;top:40px;right:40px;margin:0;z-index:20}
+  .msel-w{position:fixed;top:38px;right:40px;margin:0;z-index:20}
+  .mback{background:transparent}
+  .mpop{left:auto;bottom:auto;width:304px;padding:14px;border:1px solid var(--line2);border-radius:16px;box-shadow:0 18px 48px rgba(0,0,0,.4);animation:mdrop .16s ease both;transform-origin:top right}
+  .mp-grab{display:none}
+  .mp-m:hover:not(:disabled):not(.on),.mp-all:hover:not(.on),.mp-nav:hover:not(:disabled){border-color:var(--mint)}
   .home>.top{position:relative}
   .mlabel{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:16px;font-weight:600;letter-spacing:-.2px;white-space:nowrap;pointer-events:none}
   /* new user: the getting-started box sits beside the chart, centred on it */
@@ -349,7 +376,7 @@ input[readonly].locked{opacity:.75}
   #tabbar{width:248px}
   #main{padding:44px 56px 56px}
   .trial{top:59px;right:56px}
-  .msel-w{top:48px;right:56px}
+  .msel-w{top:46px;right:56px}
 }
 </style>
 <script src="/idle.js" defer></script>
@@ -553,10 +580,50 @@ function monthList() {
   while ((y + '-' + pad(m)) >= first && out.length < 120) { out.push(y + '-' + pad(m)); m--; if (m === 0) { m = 12; y--; } }
   return out;
 }
+const CAL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>';
+const CHEV_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 function monthSelect() {
   if (!PAID || TRIAL_END) return '';   // trial users see the countdown here instead
-  const sel = S.month === 'all' ? 'all' : (viewMonth() || curMonth());
-  return `<span class="msel-w"><select id="msel" class="msel" aria-label="Choose month"><option value="all" ${sel === 'all' ? 'selected' : ''}>All time</option>${monthList().map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></span>`;
+  return `<span class="msel-w"><button type="button" class="msel" id="mbtn" data-act="mpick" aria-haspopup="dialog" aria-expanded="false">${CAL_ICON}<span class="msel-t">${scopeLabel()}</span>${CHEV_ICON}</button></span>`;
+}
+/* month picker: a small calendar-style popover on desktop, a bottom sheet on phones */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+let MP = null;
+function mpOpen() {
+  if (MP) return mpClose();
+  const list = monthList(), sel = scopeMonth();
+  MP = { year: +(sel || curMonth()).slice(0, 4), min: list[list.length - 1], max: curMonth(), back: document.createElement('div'), pop: document.createElement('div') };
+  MP.back.className = 'mback'; MP.back.dataset.act = 'mclose';
+  MP.pop.className = 'mpop'; MP.pop.setAttribute('role', 'dialog'); MP.pop.setAttribute('aria-label', 'Choose month'); MP.pop.tabIndex = -1;
+  document.body.append(MP.back, MP.pop);
+  mpDraw();
+  const btn = $('#mbtn');
+  if (btn) {
+    btn.setAttribute('aria-expanded', 'true');
+    if (window.matchMedia('(min-width:768px)').matches) { const r = btn.getBoundingClientRect(); MP.pop.style.top = (r.bottom + 8) + 'px'; MP.pop.style.right = Math.max(12, innerWidth - r.right) + 'px'; }
+  }
+  MP.pop.focus({ preventScroll: true });
+  document.addEventListener('keydown', mpKey);
+}
+function mpDraw() {
+  const { year, min, max } = MP, sel = scopeMonth(), minY = +min.slice(0, 4), maxY = +max.slice(0, 4);
+  MP.pop.innerHTML = `<div class="mp-grab" aria-hidden="true"></div>
+    <button type="button" class="mp-all${!sel ? ' on' : ''}" data-act="mchoose" data-m="all"><span>All time</span><small>Every loan ever tracked</small></button>
+    <div class="mp-year"><button type="button" class="mp-nav" data-act="myear" data-d="-1" aria-label="Previous year" ${year <= minY ? 'disabled' : ''}>\u2039</button><b>${year}</b><button type="button" class="mp-nav" data-act="myear" data-d="1" aria-label="Next year" ${year >= maxY ? 'disabled' : ''}>\u203a</button></div>
+    <div class="mp-grid">${MON.map((n, i) => { const m = year + '-' + pad(i + 1), off = m < min || m > max; return `<button type="button" class="mp-m${m === sel ? ' on' : ''}${m === max ? ' now' : ''}" data-act="mchoose" data-m="${m}" ${off ? 'disabled' : ''} ${m === sel ? 'aria-current="true"' : ''}>${n}</button>`; }).join('')}</div>
+    <button type="button" class="mp-now" data-act="mchoose" data-m="${max}">Go to this month</button>`;
+}
+function mpKey(e) { if (e.key === 'Escape') mpClose(); }
+function mpClose() {
+  if (!MP) return;
+  MP.back.remove(); MP.pop.remove(); MP = null;
+  document.removeEventListener('keydown', mpKey);
+  const btn = $('#mbtn'); if (btn) { btn.setAttribute('aria-expanded', 'false'); btn.focus({ preventScroll: true }); }
+}
+function mpChoose(m) {
+  S.month = m === 'all' ? 'all' : (m >= curMonth() ? null : m);
+  try { S.month ? sessionStorage.setItem('tracklend-month', S.month) : sessionStorage.removeItem('tracklend-month'); } catch (x) {}
+  mpClose(); render(true);
 }
 function monthBanner() {
   if (!PAID) return '';
@@ -1490,6 +1557,10 @@ document.addEventListener('click', e => {
     case 'new-customer': customerForm(); break;
     case 'edit-customer': customerForm(d.id); break;
     case 'new-loan': if (viewMonth()) { toast('You are viewing ' + monthName(viewMonth()) + '. Go back to the current month to add a loan.'); break; } loanForm({ cid: d.cid }); break;
+    case 'mpick': mpOpen(); break;
+    case 'mclose': mpClose(); break;
+    case 'myear': if (MP) { MP.year += +d.d; mpDraw(); } break;
+    case 'mchoose': mpChoose(d.m); break;
     case 'month-now': S.month = null; try { sessionStorage.removeItem('tracklend-month'); } catch (x) {} render(true); break;
     case 'edit-loan': loanForm({ loanId: d.id }); break;
     case 'new-pay': if (viewMonth()) { toast('You are viewing ' + monthName(viewMonth()) + '. Go back to the current month to record a payment.'); break; } payForm({ lid: d.lid }); break;
@@ -1584,11 +1655,6 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f_principal' || e.target.id === 'f_monthly') updateLoanPreview();
 });
 document.addEventListener('change', e => {
-  if (e.target.id === 'msel') {
-    const m = e.target.value; S.month = m === 'all' ? 'all' : (m >= curMonth() ? null : m);
-    try { S.month ? sessionStorage.setItem('tracklend-month', S.month) : sessionStorage.removeItem('tracklend-month'); } catch (x) {}
-    render(true); return;
-  }
   if (e.target.id === 'f_loanId') { updatePayHint(); if ($('#f_kind') && $('#f_kind').value === 'interest') setPayKind('interest'); }
   if (e.target.id === 'restorefile' && e.target.files[0]) { restoreFile(e.target.files[0]); e.target.value = ''; }
 });
