@@ -234,6 +234,14 @@ input[readonly].locked{opacity:.75}
 @keyframes gsout{to{opacity:0;transform:translateY(-6px)}}
 @keyframes gsin{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){.gs-fill,.gs-tick path,.gs-word,.gs-rule{transition:none}.gs-out,.gs-in{animation-duration:.01s}}
+/* month selector (dashboard header, paying customers) + month label */
+.msel-w{position:relative;display:inline-flex;margin-left:12px}
+.msel-w::after{content:'';position:absolute;right:12px;top:50%;width:6px;height:6px;margin-top:-5px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);pointer-events:none}
+.msel{appearance:none;-webkit-appearance:none;min-height:36px;padding:0 32px 0 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:13px;font-weight:500;cursor:pointer;max-width:100%}
+.msel:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.mlabel{display:none}
+.mbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--mint);border-radius:10px;padding:10px 12px;margin:0 0 14px;font-size:13px;line-height:1.4}
+.mbar .btn{min-height:36px;padding:0 12px;font-size:13px}
 /* trial countdown (home header) */
 .trial{display:inline-flex;align-items:baseline;gap:7px;color:var(--text);margin-left:12px}
 .trial-l{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}
@@ -321,6 +329,9 @@ input[readonly].locked{opacity:.75}
   .t-m{display:none}.t-d{display:inline}
   /* trial countdown sits in the top-right corner of the screen */
   .trial{position:fixed;top:51px;right:40px;margin:0;z-index:20}
+  .msel-w{position:fixed;top:40px;right:40px;margin:0;z-index:20}
+  .home>.top{position:relative}
+  .mlabel{display:block;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:16px;font-weight:600;letter-spacing:-.2px;white-space:nowrap;pointer-events:none}
   /* new user: the getting-started box sits beside the chart, centred on it */
   .home.hw-gs>.gs{grid-column:2!important;grid-row:2!important;align-self:center!important;text-align:center;position:relative;padding-bottom:0;margin-bottom:10px}
   .home.hw-gs .gs-list{margin:0 auto}
@@ -338,6 +349,7 @@ input[readonly].locked{opacity:.75}
   #tabbar{width:248px}
   #main{padding:44px 56px 56px}
   .trial{top:59px;right:56px}
+  .msel-w{top:48px;right:56px}
 }
 </style>
 <script src="/idle.js" defer></script>
@@ -355,6 +367,7 @@ input[readonly].locked{opacity:.75}
 let RATE = 0.40;         // decimal, e.g. 0.30 for 30%
 let CURRENT_USER = '', CURRENT_NAME = '';
 let TRIAL_END = 0, CLOCK_SKEW = 0;   // free-trial end (ms) and server-vs-phone clock difference
+let PAID = false;       // paying customer (trial over and subscribed) - only they get the month selector
 let IS_OWNER = false;   // true only for the owner account (shows the Admin button)   // username, shown in More tab
 const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 const Store = {
@@ -375,6 +388,7 @@ const Store = {
       CURRENT_USER = me.username || '';
       CURRENT_NAME = me.fullName || '';
       IS_OWNER = !!me.isOwner;
+      PAID = me.access === 'active' || !!me.isOwner;
       if (me.access === 'trial' && me.trialEndsAt && !me.isOwner) { TRIAL_END = Date.parse(me.trialEndsAt) || 0; CLOCK_SKEW = me.serverTime ? me.serverTime - Date.now() : 0; }
       if (me.access === 'locked' && !me.isOwner) { location.replace('/billing'); return new Promise(() => {}); }
     }
@@ -413,7 +427,13 @@ const Store = {
     } catch (e) { toast('Could not save. Check your connection.'); }
   },
   uid(p) { return p + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3); },
-  all(c) { return this.data[c]; },
+  all(c) {
+    const d = this.data[c], end = viewEnd();   // a past month is selected: show the books as at the end of that month
+    if (!end) return d;
+    if (c === 'loans') return d.filter(x => x.issue <= end);
+    if (c === 'payments') return d.filter(x => x.date <= end);
+    return d;
+  },
   get(c, id) { return this.data[c].find(x => x.id === id); },
   add(c, o) {
     o.id = this.uid(c[0]);
@@ -469,10 +489,10 @@ function loanCalc(l) {
   const total = r2(l.principal + interest);
   const paid = r2(Store.all('payments').filter(p => p.loanId === l.id).reduce((s, p) => s + p.amount, 0));
   const outstanding = Math.max(0, r2(total - paid));
-  const status = outstanding <= 0 ? 'Paid' : (l.due < today() ? 'Overdue' : 'Active');
+  const status = outstanding <= 0 ? 'Paid' : (l.due < refDate() ? 'Overdue' : 'Active');
   return { interest, total, paid, outstanding, status };
 }
-const customerLoans = id => Store.all('loans').filter(l => l.customerId === id).map(l => ({ ...l, ...loanCalc(l) }));
+const customerLoans = id => monthLoans(Store.all('loans').filter(l => l.customerId === id)).map(l => ({ ...l, ...loanCalc(l) }));
 // payoff plan: what is still to pay this month (the monthly amount minus what was already paid toward it), never more than the balance
 function monthlyDue(l) {
   const m = l.monthly || 0, left = loanCalc(l).outstanding, c = l.cyc || 0;
@@ -507,7 +527,44 @@ function seed() {
 }
 
 /* ============ STATE & ROUTING ============ */
-const S = { tab: 'home', view: null, back: null, sub: 'overview', filter: 'All', q: '', search: false };
+const S = { tab: 'home', view: null, back: null, sub: 'overview', filter: 'All', q: '', search: false, month: (() => { try { return sessionStorage.getItem('tracklend-month') || null; } catch (e) { return null; } })() };
+
+/* ============ MONTH VIEW (paying customers) ============
+   Picking a past month shows the books as they stood at the end of that month: loans issued by then, payments received by then,
+   balances and statuses as at that date. The current month shows everything up to today (as before). */
+let NOVIEW = false;
+const noView = fn => { const was = NOVIEW; NOVIEW = true; try { return fn(); } finally { NOVIEW = was; } };
+const curMonth = () => today().slice(0, 7);
+const viewMonth = () => (!NOVIEW && PAID && S.month && S.month !== 'all' && S.month < curMonth()) ? S.month : null;   // null = the current month
+const viewEnd = () => { const m = viewMonth(); if (!m) return null; const y = +m.slice(0, 4), mo = +m.slice(5, 7); return m + '-' + pad(new Date(y, mo, 0).getDate()); };
+const refDate = () => viewEnd() || today();
+// which month's loans/payments the lists show: a month (current one by default) or null = All time. Trial accounts always see everything.
+const scopeMonth = () => (!PAID || NOVIEW || S.month === 'all') ? null : ((S.month && S.month < curMonth()) ? S.month : curMonth());
+const monthLoans = ls => { const m = scopeMonth(); return m ? ls.filter(l => l.issue.slice(0, 7) === m) : ls; };   // loans issued in the selected month
+const scopeLabel = () => !PAID ? monthName(curMonth()) : (scopeMonth() ? monthName(scopeMonth()) : 'All time');
+const monthName = m => new Date(+m.slice(0, 4), +m.slice(5, 7) - 1, 1).toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' });
+function monthList() {
+  const cur = curMonth(), all = noView(() => [].concat(Store.data.loans.map(l => l.issue), Store.data.payments.map(p => p.date)).filter(Boolean).map(x => x.slice(0, 7)));
+  let first = all.length ? all.reduce((a, b) => a < b ? a : b) : cur;
+  const yr = +cur.slice(0, 4), mo = +cur.slice(5, 7), back = new Date(yr, mo - 1 - 11, 1);
+  const floor = back.getFullYear() + '-' + pad(back.getMonth() + 1);
+  if (floor < first) first = floor;   // always offer at least the last 12 months
+  const out = []; let y = yr, m = mo;
+  while ((y + '-' + pad(m)) >= first && out.length < 120) { out.push(y + '-' + pad(m)); m--; if (m === 0) { m = 12; y--; } }
+  return out;
+}
+function monthSelect() {
+  if (!PAID || TRIAL_END) return '';   // trial users see the countdown here instead
+  const sel = S.month === 'all' ? 'all' : (viewMonth() || curMonth());
+  return `<span class="msel-w"><select id="msel" class="msel" aria-label="Choose month"><option value="all" ${sel === 'all' ? 'selected' : ''}>All time</option>${monthList().map(m => `<option value="${m}" ${m === sel ? 'selected' : ''}>${monthName(m)}</option>`).join('')}</select></span>`;
+}
+function monthBanner() {
+  if (!PAID) return '';
+  const sm = scopeMonth(), vm = viewMonth();
+  if (!sm) return `<div class="mbar"><span>Showing <b>all time</b> \u00b7 every loan ever tracked</span><button class="btn sm" data-act="month-now">Back to ${monthName(curMonth())}</button></div>`;
+  if (vm) return `<div class="mbar"><span>Viewing <b>${monthName(vm)}</b> \u00b7 loans issued in ${monthName(vm).split(' ')[0]}, balances as at ${fmtDate(viewEnd())}</span><button class="btn sm" data-act="month-now">Back to ${monthName(curMonth())}</button></div>`;
+  return `<div class="mbar"><span>Showing <b>${monthName(sm)}</b> \u00b7 loans issued this month. Choose another month or All time on the dashboard.</span></div>`;
+}
 const ICONS = {
   home: '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   customers: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 3-6 6.5-6s6.5 2.5 6.5 6"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .7 3.5 2.6 3.5 5.5"/>',
@@ -601,16 +658,18 @@ function gsAfter() {
 }
 function vHome() {
   const ls = Store.all('loans').map(l => ({ ...l, ...loanCalc(l) }));
-  const lent = r2(ls.reduce((s, l) => s + l.principal, 0));
-  const interest = r2(ls.reduce((s, l) => s + l.interest, 0));
-  const out = r2(ls.reduce((s, l) => s + l.outstanding, 0));
+  const ms = monthLoans(ls);
+  const lent = r2(ms.reduce((s, l) => s + l.principal, 0));
+  const interest = r2(ms.reduce((s, l) => s + l.interest, 0));
+  const out = r2(ms.reduce((s, l) => s + l.outstanding, 0));
   // every loan that is still active this month: unpaid and issued on or before the end of the current month (overdue ones included), oldest due date first
-  const monthEnd = today().slice(0, 7) + '-31';
+  const monthEnd = (viewMonth() || curMonth()) + '-31';
   const active = ls.filter(l => l.outstanding > 0 && l.issue <= monthEnd).sort((a, b) => a.due.localeCompare(b.due));
+  const real = noView(() => Store.all('loans').map(l => ({ ...l, ...loanCalc(l) })));   // the checklist always looks at all your data, whatever month is selected
   const steps = [
     { done: Store.all('customers').length > 0, t: 'Create a new customer', h: 'Add the person you lend to.', act: 'new-customer' },
-    { done: ls.length > 0, t: 'Create your first loan', h: 'Pick a customer, then enter the amount and due date.', act: 'new-loan' },
-    { done: ls.some(l => l.outstanding <= 0), t: 'Track your first fully paid loan', h: 'Record payments until a loan is paid in full.', act: ls.length ? 'new-pay' : 'new-loan' }
+    { done: real.length > 0, t: 'Create your first loan', h: 'Pick a customer, then enter the amount and due date.', act: 'new-loan' },
+    { done: real.some(l => l.outstanding <= 0), t: 'Track your first fully paid loan', h: 'Record payments until a loan is paid in full.', act: real.length ? 'new-pay' : 'new-loan' }
   ];
   const all = steps.every(s => s.done);
   let section;
@@ -621,17 +680,17 @@ function vHome() {
     else gsWasOpen = true;
   } else {
     const rev = gsReveal; gsReveal = false;
-    section = `<div class="${rev ? 'gs-in' : ''}"><h2>Active loans this month</h2>
-  ${active.length ? `<div class="list">${active.map(loanRow).join('')}</div>` : empty('No active loans this month.', 'Loans you issue will show up here.')}</div>`;
+    section = `<div class="${rev ? 'gs-in' : ''}"><h2>${viewMonth() ? 'Active loans in ' + monthName(viewMonth()) : (PAID && S.month === 'all' ? 'All active loans' : 'Active loans this month')}</h2>
+  ${active.length ? `<div class="list">${active.map(loanRow).join('')}</div>` : empty(viewMonth() ? 'No active loans in ' + monthName(viewMonth()) + '.' : 'No active loans this month.', 'Loans you issue will show up here.')}</div>`;
   }
-  return `<div class="home ${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('<span class="t-m">Tracklend</span><span class="t-d">Dashboard</span>', trialHtml()) + `
+  return `<div class="home ${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('<span class="t-m">Tracklend</span><span class="t-d">Dashboard</span>', (trialHtml() || monthSelect()) + `<span class="mlabel">${scopeLabel()}</span>`) + `
   ${donut(lent, interest, out)}
   <div class="actions"><button class="btn p" data-act="new-loan">+ New loan</button><button class="btn homepay" data-act="new-pay">Record payment</button></div>
   ${section}</div>`;
 }
 function loanRow(l) {
   const c = Store.get('customers', l.customerId);
-  const dd = daysBetween(today(), l.due);
+  const dd = daysBetween(refDate(), l.due);
   const when = l.status === 'Paid' ? 'Paid in full' : dd < 0 ? `${-dd}d overdue` : dd === 0 ? 'Due today' : `Due in ${dd}d`;
   return `<button class="row" data-act="loan" data-id="${l.id}"><div class="grow"><div class="t">${esc(c ? c.name : 'Unknown')}</div><div class="s">${fmtDate(l.due)} · ${when}${l.rolls ? ` · Month ${l.rolls + 1}` : ''}${l.monthly > 0 && l.outstanding > 0 ? ` · ${money(l.monthly)}/month` : ''}</div></div><div class="r">${l.outstanding > 0 ? `<div class="mono">${money(l.outstanding)}</div><div style="margin-top:4px">${badge(l.status)}</div>` : badge(l.status)}</div></button>`;
 }
@@ -676,6 +735,7 @@ const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6
 function vCustomers() {
   const open = S.search || S.q;
   return header('Customers', `<button class="iconbtn" data-act="search" aria-label="${open ? 'Close search' : 'Search customers'}">${open ? CLOSE_ICON : SEARCH_ICON}</button>`)
+    + monthBanner()
     + (open ? `<input id="search" type="search" placeholder="Search name or phone" value="${esc(S.q)}" autocomplete="off" style="margin-bottom:12px">` : '')
     + `<div id="custlist">${custListHtml()}</div><button class="btn block addcust" data-act="new-customer">Add customer</button>`;
 }
@@ -767,10 +827,11 @@ function vPayment(id) {
 }
 
 function vLoans() {
-  const ls = Store.all('loans').map(l => ({ ...l, ...loanCalc(l) })).filter(l => S.filter === 'All' || l.status === S.filter).sort((a, b) => a.due.localeCompare(b.due));
-  return header('Loans') +
+  const inScope = monthLoans(Store.all('loans'));
+  const ls = inScope.map(l => ({ ...l, ...loanCalc(l) })).filter(l => S.filter === 'All' || l.status === S.filter).sort((a, b) => a.due.localeCompare(b.due));
+  return header('Loans') + monthBanner() +
     `<div class="loanbar"><div class="tabs ptabs">${['All', 'Active', 'Overdue', 'Paid'].map(f => `<button data-act="filter" data-v="${f}" class="${S.filter === f ? 'on' : ''}">${f}</button>`).join('')}</div><button class="btn blk" data-act="new-loan">Add loan</button></div>` +
-    (Store.all('loans').length ? (ls.length ? `<div class="list">${ls.map(loanRow).join('')}</div>` : empty('No ' + S.filter.toLowerCase() + ' loans.', 'Try another filter.')) : empty('No loans yet.', 'Add the first loan.'));
+    (inScope.length ? (ls.length ? `<div class="list">${ls.map(loanRow).join('')}</div>` : empty('No ' + S.filter.toLowerCase() + ' loans.', 'Try another filter.')) : Store.data.loans.length && scopeMonth() ? empty('No loans issued in ' + monthName(scopeMonth()) + '.', 'Pick another month or All time on the dashboard.') : empty('No loans yet.', 'Add the first loan.'));
 }
 
 function vLoan(id) {
@@ -796,11 +857,13 @@ function vLoan(id) {
 }
 
 function vPayments() {
-  const ps = Store.all('payments').slice().sort((a, b) => b.date.localeCompare(a.date));
+  const vm = scopeMonth();
+  let ps = Store.all('payments').slice().sort((a, b) => b.date.localeCompare(a.date));
+  if (vm) ps = ps.filter(p => p.date.slice(0, 7) === vm);   // paying customers see what came in during the selected month (all of it for All time)
   const total = r2(ps.reduce((s, p) => s + p.amount, 0));
-  return header('Payments', '', true) +
-    `<div class="card" style="margin-bottom:14px;text-align:center"><div class="muted small">Total received</div><div class="mono" style="font-size:24px;font-weight:700;color:var(--text);margin-top:4px">${money(total)}</div><button class="btn blk block" data-act="new-pay" style="margin-top:14px">Record payment</button></div>` +
-    (ps.length ? `<div class="list">${ps.map(payRow).join('')}</div>` : empty('No payments yet.', 'Record the first payment.'));
+  return header('Payments', '', true) + monthBanner() +
+    `<div class="card" style="margin-bottom:14px;text-align:center"><div class="muted small">${vm ? 'Received in ' + monthName(vm) : 'Total received'}</div><div class="mono" style="font-size:24px;font-weight:700;color:var(--text);margin-top:4px">${money(total)}</div><button class="btn blk block" data-act="new-pay" style="margin-top:14px">Record payment</button></div>` +
+    (ps.length ? `<div class="list">${ps.map(payRow).join('')}</div>` : empty(vm ? 'No payments in ' + monthName(vm) + '.' : 'No payments yet.', vm ? 'Pick another month or All time on the dashboard.' : 'Record the first payment.'));
 }
 
 /* ============ BIOMETRIC LOGIN ============ */
@@ -1268,6 +1331,7 @@ function submitLoan(f) {
   if (id) { Store.update('loans', id, { principal: p, issue: v.issue, due: v.due, monthly }); }
   else { const l = Store.add('loans', Object.assign({ customerId, principal: p, issue: v.issue, due: v.due }, monthly > 0 ? { monthly } : {})); toast(monthly > 0 ? 'Loan added: ' + money(p) + ' on a payoff plan of ' + money(monthly) + '/month (no interest)' : 'Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
   closeSheet(); render(true); if (id) toast('Loan updated');
+  if (scopeMonth() && v.issue.slice(0, 7) !== scopeMonth()) setTimeout(() => toast('Issued in ' + monthName(v.issue.slice(0, 7)) + '. Pick that month or All time to see it.'), 2600);
 }
 
 function payForm(opts = {}) {
@@ -1342,6 +1406,7 @@ function submitPayment(f) {
   }
   Store.add('payments', Object.assign({ loanId: l.id, amount: a, date: v.date, note: v.note.trim().slice(0, 120) }, plan));
   closeSheet(); render(true); toast('Payment of ' + money(a) + ' recorded' + planMsg);
+  if (scopeMonth() && v.date.slice(0, 7) !== scopeMonth()) setTimeout(() => toast('Dated ' + monthName(v.date.slice(0, 7)) + '. Pick that month or All time to see it in Payments.'), 2600);
 }
 
 function textForm(kind, cid) {
@@ -1424,9 +1489,10 @@ document.addEventListener('click', e => {
     case 'filter': S.filter = d.v; render(true); break;
     case 'new-customer': customerForm(); break;
     case 'edit-customer': customerForm(d.id); break;
-    case 'new-loan': loanForm({ cid: d.cid }); break;
+    case 'new-loan': if (viewMonth()) { toast('You are viewing ' + monthName(viewMonth()) + '. Go back to the current month to add a loan.'); break; } loanForm({ cid: d.cid }); break;
+    case 'month-now': S.month = null; try { sessionStorage.removeItem('tracklend-month'); } catch (x) {} render(true); break;
     case 'edit-loan': loanForm({ loanId: d.id }); break;
-    case 'new-pay': payForm({ lid: d.lid }); break;
+    case 'new-pay': if (viewMonth()) { toast('You are viewing ' + monthName(viewMonth()) + '. Go back to the current month to record a payment.'); break; } payForm({ lid: d.lid }); break;
     case 'new-note': textForm('note', d.cid); break;
     case 'new-doc': textForm('doc', d.cid); break;
     case 'paykind': setPayKind(d.v); break;
@@ -1518,6 +1584,11 @@ document.addEventListener('input', e => {
   if (e.target.id === 'f_principal' || e.target.id === 'f_monthly') updateLoanPreview();
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'msel') {
+    const m = e.target.value; S.month = m === 'all' ? 'all' : (m >= curMonth() ? null : m);
+    try { S.month ? sessionStorage.setItem('tracklend-month', S.month) : sessionStorage.removeItem('tracklend-month'); } catch (x) {}
+    render(true); return;
+  }
   if (e.target.id === 'f_loanId') { updatePayHint(); if ($('#f_kind') && $('#f_kind').value === 'interest') setPayKind('interest'); }
   if (e.target.id === 'restorefile' && e.target.files[0]) { restoreFile(e.target.files[0]); e.target.value = ''; }
 });
