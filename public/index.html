@@ -280,6 +280,7 @@ input[readonly].locked{opacity:.75}
   #tabbar button.on{background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}
   #main{padding:36px 40px 48px}
   #main>*{max-width:1040px;margin-left:auto;margin-right:auto}
+  #main>.btn.block{display:flex}   /* auto margins only centre block-level boxes */
   #main[data-v="detail"]>*,#main[data-v="more"]>*{max-width:680px}
   #main[data-v="payments"]>*,#main[data-v="loans"]>*,#main[data-v="customers"]>*{max-width:860px}
   #main .logo .logomark{display:none}
@@ -464,7 +465,7 @@ function parseAmount(v) {
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', 2400); }
 
 function loanCalc(l) {
-  const interest = r2(l.principal * RATE * (1 + (l.rolls || 0)));   // one month of interest, plus one more for every interest-only rollover
+  const interest = l.monthly > 0 ? 0 : r2(l.principal * RATE * (1 + (l.rolls || 0)));   // payoff-plan loans carry no interest; otherwise one month of interest, plus one more for every interest-only rollover
   const total = r2(l.principal + interest);
   const paid = r2(Store.all('payments').filter(p => p.loanId === l.id).reduce((s, p) => s + p.amount, 0));
   const outstanding = Math.max(0, r2(total - paid));
@@ -782,7 +783,7 @@ function vLoan(id) {
   <div class="bar"><i style="width:${pct}%"></i></div><div class="hint">${pct}% repaid</div>
   <div class="card" style="margin-top:14px">
     <div class="kv"><span>Amount borrowed</span><span class="mono">${money(l.principal)}</span></div>
-    <div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%${l.rolls ? ' \u00d7 ' + (l.rolls + 1) + ' months' : ''})</span><span class="mono">${money(k.interest)}</span></div>
+    ${l.monthly > 0 ? '<div class="kv"><span>Interest</span><span>None (payoff plan)</span></div>' : `<div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%${l.rolls ? ' \u00d7 ' + (l.rolls + 1) + ' months' : ''})</span><span class="mono">${money(k.interest)}</span></div>`}
     <div class="kv"><span>Total repayable</span><span class="mono">${money(k.total)}</span></div>
     <div class="kv"><span>Total repaid</span><span class="mono">${money(k.paid)}</span></div>
     <div class="kv"><span>Issued</span><span>${fmtDate(l.issue)}</span></div>
@@ -1228,7 +1229,7 @@ function loanForm(opts = {}) {
     ${fld('Issue date', 'issue', l ? l.issue : today(), 'type="date"')}
     ${fld('Due date', 'due', l ? l.due : addDays(today(), 30), 'type="date"')}
     ${fld('Monthly payoff (R, optional)', 'monthly', l && l.monthly ? l.monthly : '', 'inputmode="decimal" placeholder="e.g. 500" class="mono"')}
-    <div class="hint">Choose how much this customer pays each month. Leave blank if they pay it all at once. You can change it any time.</div>
+    <div class="hint">Choose how much this customer pays each month. A payoff plan charges no interest. Leave blank for a normal loan that is paid in one go. You can change it any time.</div>
     <div class="panel preview" id="loanprev"></div>
     <div class="actions" style="margin-top:20px"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn blk" type="submit">Save loan</button></div></form>`);
   updateLoanPreview();
@@ -1237,8 +1238,9 @@ function updateLoanPreview() {
   const el = $('#loanprev'); if (!el) return;
   const p = parseAmount($('#f_principal').value);
   if (isNaN(p) || p <= 0) { el.innerHTML = '<div class="muted small">Enter an amount to see interest and total.</div>'; return; }
-  const i = r2(p * RATE);
-  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div><div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono amber">${money(i)}</span></div><div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>${planPreview(r2(p + i))}`;
+  const mf = $('#f_monthly'), mv = mf && mf.value.trim() ? parseAmount(mf.value) : NaN, plan = !isNaN(mv) && mv > 0;
+  const i = plan ? 0 : r2(p * RATE);
+  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div>${plan ? '<div class="kv"><span>Interest</span><span class="mono">None (payoff plan)</span></div>' : `<div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono amber">${money(i)}</span></div>`}<div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>${planPreview(r2(p + i))}`;
 }
 function planPreview(total) {
   const f = $('#f_monthly'); if (!f || !f.value.trim()) return '';
@@ -1258,13 +1260,13 @@ function submitLoan(f) {
   let monthly = 0;
   if (String(v.monthly || '').trim()) {
     monthly = parseAmount(v.monthly);
-    const rolls = id ? (Store.get('loans', id).rolls || 0) : 0, cap = isNaN(p) ? Infinity : r2(p + r2(p * RATE * (1 + rolls)));
+    const rolls = id ? (Store.get('loans', id).rolls || 0) : 0, cap = isNaN(p) ? Infinity : p;   // payoff plans carry no interest
     if (isNaN(monthly) || monthly <= 0) errs.monthly = 'Enter a positive amount (max 2 decimals) or leave it blank.';
-    else if (monthly > cap) errs.monthly = 'Monthly payoff cannot be more than the total repayable of ' + money(cap) + '.';
+    else if (monthly > cap) errs.monthly = 'Monthly payoff cannot be more than the amount borrowed (' + money(cap) + ').';
   }
   if (!setErr(f, errs)) return;
   if (id) { Store.update('loans', id, { principal: p, issue: v.issue, due: v.due, monthly }); }
-  else { const l = Store.add('loans', Object.assign({ customerId, principal: p, issue: v.issue, due: v.due }, monthly > 0 ? { monthly } : {})); toast('Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
+  else { const l = Store.add('loans', Object.assign({ customerId, principal: p, issue: v.issue, due: v.due }, monthly > 0 ? { monthly } : {})); toast(monthly > 0 ? 'Loan added: ' + money(p) + ' on a payoff plan of ' + money(monthly) + '/month (no interest)' : 'Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
   closeSheet(); render(true); if (id) toast('Loan updated');
 }
 
@@ -1293,6 +1295,7 @@ function setPayKind(k) {
   const amt = $('#f_amount'), prev = $('#rollprev'), l = Store.get('loans', $('#f_loanId').value);
   if (k === 'interest') {
     if (!l) { prev.hidden = false; prev.innerHTML = '<div class="muted small">Select a loan to see the interest for this month.</div>'; amt.value = ''; amt.readOnly = true; amt.classList.add('locked'); return; }
+    if (l.monthly > 0) { prev.hidden = false; prev.innerHTML = '<div class="muted small">Interest only is not available on a payoff plan: no interest is charged on this loan.</div>'; amt.value = ''; amt.readOnly = true; amt.classList.add('locked'); return; }
     const i = r2(l.principal * RATE), left = loanCalc(l).outstanding, nd = addMonths(l.due, 1);
     amt.value = i; amt.readOnly = true; amt.classList.add('locked');
     prev.hidden = false;
@@ -1313,8 +1316,10 @@ function submitPayment(f) {
   const v = Object.fromEntries(new FormData(f)), errs = {}, l = Store.get('loans', v.loanId);
   if (!l) errs.loanId = 'Select a loan.';
   const interestOnly = v.kind === 'interest';
+  if (interestOnly && l && l.monthly > 0) errs.amount = 'Interest only is not available on a payoff plan: no interest is charged.';
   const a = interestOnly ? (l ? r2(l.principal * RATE) : NaN) : parseAmount(v.amount);
-  if (isNaN(a) || a <= 0) errs.amount = interestOnly ? 'Select a loan first.' : 'Enter a positive amount (max 2 decimals).';
+  if (errs.amount) { /* interest only is not allowed on this loan */ }
+  else if (isNaN(a) || a <= 0) errs.amount = interestOnly ? 'Select a loan first.' : 'Enter a positive amount (max 2 decimals).';
   else if (l && a > loanCalc(l).outstanding) errs.amount = interestOnly ? 'This month\'s interest is more than the outstanding ' + money(loanCalc(l).outstanding) + '.' : 'This is more than the outstanding ' + money(loanCalc(l).outstanding) + '.';
   if (!v.date) errs.date = 'Pick a date.'; else if (v.date > today()) errs.date = 'Date cannot be in the future.'; else if (l && v.date < l.issue) errs.date = 'Date is before the loan was issued.';
   if (!setErr(f, errs)) return;
