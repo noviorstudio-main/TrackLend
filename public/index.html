@@ -593,7 +593,9 @@ function vHome() {
   const lent = r2(ls.reduce((s, l) => s + l.principal, 0));
   const interest = r2(ls.reduce((s, l) => s + l.interest, 0));
   const out = r2(ls.reduce((s, l) => s + l.outstanding, 0));
-  const soon = ls.filter(l => l.outstanding > 0 && daysBetween(today(), l.due) <= 14).sort((a, b) => a.due.localeCompare(b.due));
+  // every loan that is still active this month: unpaid and issued on or before the end of the current month (overdue ones included), oldest due date first
+  const monthEnd = today().slice(0, 7) + '-31';
+  const active = ls.filter(l => l.outstanding > 0 && l.issue <= monthEnd).sort((a, b) => a.due.localeCompare(b.due));
   const steps = [
     { done: Store.all('customers').length > 0, t: 'Create a new customer', h: 'Add the person you lend to.', act: 'new-customer' },
     { done: ls.length > 0, t: 'Create your first loan', h: 'Pick a customer, then enter the amount and due date.', act: 'new-loan' },
@@ -602,14 +604,14 @@ function vHome() {
   const all = steps.every(s => s.done);
   let section;
   if (!all || gsWasOpen) {
-    // checklist: stays until all 3 are ticked, then fades and the due list returns
+    // checklist: stays until all 3 are ticked, then fades and the active loans list returns
     section = gsSection(steps, all);
     if (all) { gsWasOpen = false; gsReveal = true; setTimeout(() => { if (S.tab === 'home' && !S.view) render(true); }, 1700); }
     else gsWasOpen = true;
   } else {
     const rev = gsReveal; gsReveal = false;
-    section = `<div class="${rev ? 'gs-in' : ''}"><h2>Due soon &amp; overdue</h2>
-  ${soon.length ? `<div class="list">${soon.map(loanRow).join('')}</div>` : empty('Nothing due in the next 14 days.', 'Loans due soon will show up here.')}</div>`;
+    section = `<div class="${rev ? 'gs-in' : ''}"><h2>Active loans this month</h2>
+  ${active.length ? `<div class="list">${active.map(loanRow).join('')}</div>` : empty('No active loans this month.', 'Loans you issue will show up here.')}</div>`;
   }
   return `<div class="home ${section.indexOf('class="gs ') > -1 ? 'hw-gs' : ''}">` + header('<span class="t-m">Tracklend</span><span class="t-d">Dashboard</span>', trialHtml()) + `
   ${donut(lent, interest, out)}
