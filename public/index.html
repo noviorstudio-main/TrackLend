@@ -472,6 +472,12 @@ function loanCalc(l) {
   return { interest, total, paid, outstanding, status };
 }
 const customerLoans = id => Store.all('loans').filter(l => l.customerId === id).map(l => ({ ...l, ...loanCalc(l) }));
+// payoff plan: what is still to pay this month (the monthly amount minus what was already paid toward it), never more than the balance
+function monthlyDue(l) {
+  const m = l.monthly || 0, left = loanCalc(l).outstanding, c = l.cyc || 0;
+  if (!(m > 0)) return 0;
+  return r2(Math.min(left, c > 0 && c < m ? m - c : m));
+}
 function customerStats(id) {
   const ls = customerLoans(id);
   return { borrowed: r2(ls.reduce((s, l) => s + l.principal, 0)), interest: r2(ls.reduce((s, l) => s + l.interest, 0)), repaid: r2(ls.reduce((s, l) => s + l.paid, 0)), outstanding: r2(ls.reduce((s, l) => s + l.outstanding, 0)), count: ls.length };
@@ -626,7 +632,7 @@ function loanRow(l) {
   const c = Store.get('customers', l.customerId);
   const dd = daysBetween(today(), l.due);
   const when = l.status === 'Paid' ? 'Paid in full' : dd < 0 ? `${-dd}d overdue` : dd === 0 ? 'Due today' : `Due in ${dd}d`;
-  return `<button class="row" data-act="loan" data-id="${l.id}"><div class="grow"><div class="t">${esc(c ? c.name : 'Unknown')}</div><div class="s">${fmtDate(l.due)} · ${when}${l.rolls ? ` · Month ${l.rolls + 1}` : ''}</div></div><div class="r">${l.outstanding > 0 ? `<div class="mono">${money(l.outstanding)}</div><div style="margin-top:4px">${badge(l.status)}</div>` : badge(l.status)}</div></button>`;
+  return `<button class="row" data-act="loan" data-id="${l.id}"><div class="grow"><div class="t">${esc(c ? c.name : 'Unknown')}</div><div class="s">${fmtDate(l.due)} · ${when}${l.rolls ? ` · Month ${l.rolls + 1}` : ''}${l.monthly > 0 && l.outstanding > 0 ? ` · ${money(l.monthly)}/month` : ''}</div></div><div class="r">${l.outstanding > 0 ? `<div class="mono">${money(l.outstanding)}</div><div style="margin-top:4px">${badge(l.status)}</div>` : badge(l.status)}</div></button>`;
 }
 
 const WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
@@ -748,6 +754,7 @@ function vPayment(id) {
   <div class="card"><div class="muted small">Payment received</div><div class="mono" style="font-size:28px;font-weight:700;color:var(--text);margin:4px 0 12px">${money(p.amount)}</div>
   <div class="kv"><span>Customer</span><span>${esc(c ? c.name : 'Unknown')}</span></div>
   <div class="kv"><span>Date</span><span>${fmtDate(p.date)}</span></div>
+  ${p.planM ? `<div class="kv"><span>Payoff plan</span><span class="mono">${money(p.planM)}/month</span></div>${p.planAdv ? `<div class="kv"><span>Months covered</span><span>${p.planAdv}</span></div>` : ''}` : ''}
   ${p.kind === 'interest' ? `<div class="kv"><span>Type</span><span class="amber">Interest only</span></div>${p.rollTo ? `<div class="kv"><span>Loan rolled over</span><span>${fmtDate(p.rollFrom)} \u2192 ${fmtDate(p.rollTo)}</span></div>` : ''}` : ''}
   ${l ? `<div class="kv"><span>Loan</span><span class="mono">${money(l.principal)} \u00b7 ${fmtDate(l.issue)}</span></div>` : ''}
   ${p.note ? `<div class="kv"><span>Note</span><span>${esc(p.note)}</span></div>` : ''}</div>
@@ -780,7 +787,8 @@ function vLoan(id) {
     <div class="kv"><span>Total repaid</span><span class="mono">${money(k.paid)}</span></div>
     <div class="kv"><span>Issued</span><span>${fmtDate(l.issue)}</span></div>
     <div class="kv"><span>Due</span><span>${fmtDate(l.due)}</span></div>
-    ${l.rolls ? `<div class="kv"><span>Rolled over</span><span>${l.rolls}\u00d7 (interest only)</span></div>` : ''}</div>
+    ${l.rolls ? `<div class="kv"><span>Rolled over</span><span>${l.rolls}\u00d7 (interest only)</span></div>` : ''}
+    ${l.monthly > 0 ? `<div class="kv"><span>Monthly payoff</span><span class="mono">${money(l.monthly)}</span></div>${k.outstanding > 0 ? `<div class="kv"><span>Paid toward this month</span><span class="mono">${money(Math.min(l.cyc || 0, l.monthly))} of ${money(l.monthly)}</span></div><div class="kv"><span>Next payment due</span><span>${fmtDate(l.due)}</span></div><div class="kv"><span>Months left</span><span>about ${Math.ceil(k.outstanding / l.monthly - 1e-9)}</span></div>` : ''}` : ''}</div>
   ${k.outstanding > 0 ? `<div class="actions"><button class="btn p" data-act="new-pay" data-lid="${id}">Record payment</button></div>` : ''}
   <h2>Payment history</h2>${pays.length ? `<div class="list">${pays.map(payRow).join('')}</div>` : empty('No payments yet.', 'Record the first payment.')}
   <div style="margin-top:28px"><button class="btn d block" data-act="del" data-kind="loans" data-id="${id}">Delete loan</button></div>`;
@@ -1219,6 +1227,8 @@ function loanForm(opts = {}) {
     ${hasPays ? '<div class="hint">Amount is locked because payments exist.</div>' : ''}
     ${fld('Issue date', 'issue', l ? l.issue : today(), 'type="date"')}
     ${fld('Due date', 'due', l ? l.due : addDays(today(), 30), 'type="date"')}
+    ${fld('Monthly payoff (R, optional)', 'monthly', l && l.monthly ? l.monthly : '', 'inputmode="decimal" placeholder="e.g. 500" class="mono"')}
+    <div class="hint">Choose how much this customer pays each month. Leave blank if they pay it all at once. You can change it any time.</div>
     <div class="panel preview" id="loanprev"></div>
     <div class="actions" style="margin-top:20px"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn blk" type="submit">Save loan</button></div></form>`);
   updateLoanPreview();
@@ -1228,7 +1238,14 @@ function updateLoanPreview() {
   const p = parseAmount($('#f_principal').value);
   if (isNaN(p) || p <= 0) { el.innerHTML = '<div class="muted small">Enter an amount to see interest and total.</div>'; return; }
   const i = r2(p * RATE);
-  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div><div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono amber">${money(i)}</span></div><div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>`;
+  el.innerHTML = `<div class="kv"><span>Borrowed</span><span class="mono">${money(p)}</span></div><div class="kv"><span>Interest (${Math.round(RATE * 1000) / 10}%)</span><span class="mono amber">${money(i)}</span></div><div class="kv"><span>Total repayable</span><span class="mono mint">${money(r2(p + i))}</span></div>${planPreview(r2(p + i))}`;
+}
+function planPreview(total) {
+  const f = $('#f_monthly'); if (!f || !f.value.trim()) return '';
+  const m = parseAmount(f.value);
+  if (isNaN(m) || m <= 0 || m > total) return '';
+  const n = Math.ceil(total / m - 1e-9);
+  return `<div class="kv"><span>Monthly payoff</span><span class="mono">${money(m)}</span></div><div class="kv"><span>Paid off in about</span><span>${n} month${n === 1 ? '' : 's'}</span></div>`;
 }
 function submitLoan(f) {
   const id = f.dataset.id, v = Object.fromEntries(new FormData(f)), errs = {};
@@ -1238,9 +1255,16 @@ function submitLoan(f) {
   if (isNaN(p) || p <= 0) errs.principal = 'Enter a positive amount (max 2 decimals).'; else if (p > 10000000) errs.principal = 'Amount is too large.';
   if (!v.issue) errs.issue = 'Pick an issue date.';
   if (!v.due) errs.due = 'Pick a due date.'; else if (v.issue && v.due < v.issue) errs.due = 'Due date cannot be before the issue date.';
+  let monthly = 0;
+  if (String(v.monthly || '').trim()) {
+    monthly = parseAmount(v.monthly);
+    const rolls = id ? (Store.get('loans', id).rolls || 0) : 0, cap = isNaN(p) ? Infinity : r2(p + r2(p * RATE * (1 + rolls)));
+    if (isNaN(monthly) || monthly <= 0) errs.monthly = 'Enter a positive amount (max 2 decimals) or leave it blank.';
+    else if (monthly > cap) errs.monthly = 'Monthly payoff cannot be more than the total repayable of ' + money(cap) + '.';
+  }
   if (!setErr(f, errs)) return;
-  if (id) { Store.update('loans', id, { principal: p, issue: v.issue, due: v.due }); }
-  else { const l = Store.add('loans', { customerId, principal: p, issue: v.issue, due: v.due }); toast('Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
+  if (id) { Store.update('loans', id, { principal: p, issue: v.issue, due: v.due, monthly }); }
+  else { const l = Store.add('loans', Object.assign({ customerId, principal: p, issue: v.issue, due: v.due }, monthly > 0 ? { monthly } : {})); toast('Loan added: ' + money(p) + ' + ' + money(r2(p * RATE)) + ' interest at ' + Math.round(RATE * 1000) / 10 + '%'); }
   closeSheet(); render(true); if (id) toast('Loan updated');
 }
 
@@ -1283,7 +1307,7 @@ function setPayKind(k) {
 function updatePayHint() {
   const h = $('#payhint'); if (!h) return;
   const l = Store.get('loans', $('#f_loanId').value);
-  h.innerHTML = l ? `Outstanding: <span class="mono mint">${money(loanCalc(l).outstanding)}</span> · <a href="#" data-act="payfull" style="color:var(--mint)">pay full balance</a>` : '';
+  h.innerHTML = l ? `Outstanding: <span class="mono mint">${money(loanCalc(l).outstanding)}</span> · <a href="#" data-act="payfull" style="color:var(--mint)">pay full balance</a>${l.monthly > 0 ? ` · <a href="#" data-act="paymonthly" style="color:var(--mint)">${(l.cyc || 0) > 0 && (l.cyc || 0) < l.monthly ? 'pay ' + money(monthlyDue(l)) + ' (rest of this month)' : 'pay monthly ' + money(monthlyDue(l))}</a>` : ''}` : '';
 }
 function submitPayment(f) {
   const v = Object.fromEntries(new FormData(f)), errs = {}, l = Store.get('loans', v.loanId);
@@ -1301,8 +1325,18 @@ function submitPayment(f) {
     closeSheet(); render(true); toast('Interest of ' + money(a) + ' recorded. Loan rolled over to ' + fmtDate(to));
     return;
   }
-  Store.add('payments', { loanId: l.id, amount: a, date: v.date, note: v.note.trim().slice(0, 120) });
-  closeSheet(); render(true); toast('Payment of ' + money(a) + ' recorded');
+  let plan = {}, planMsg = '';
+  if (l.monthly > 0) {
+    // payoff plan: payments fill up the monthly amount; every full month covered moves the due date on by a month
+    const m = l.monthly, left = r2(loanCalc(l).outstanding - a);
+    let cyc = r2((l.cyc || 0) + a), due = l.due, adv = 0;
+    if (left > 0) while (cyc >= m - 0.001 && adv < 120) { cyc = r2(cyc - m); due = addMonths(due, 1); adv++; }
+    plan = { planM: m, planAdv: adv };
+    Store.update('loans', l.id, { cyc: Math.max(0, cyc), due });
+    if (left > 0) planMsg = adv ? '. Next payment due ' + fmtDate(due) : '. ' + money(r2(m - Math.max(0, cyc))) + ' still to pay this month';
+  }
+  Store.add('payments', Object.assign({ loanId: l.id, amount: a, date: v.date, note: v.note.trim().slice(0, 120) }, plan));
+  closeSheet(); render(true); toast('Payment of ' + money(a) + ' recorded' + planMsg);
 }
 
 function textForm(kind, cid) {
@@ -1329,7 +1363,7 @@ function exportCSV() {
   const d = Store.data, cName = id => (Store.get('customers', id) || {}).name || '';
   const parts = [
     'CUSTOMERS\r\n' + csvRows([['Customer ID', 'Name', 'Phone', 'Email', 'ID number', 'Address', 'Risk']].concat(d.customers.map(c => [c.code, c.name, c.phone, c.email, c.idno, c.address, c.risk]))),
-    'LOANS\r\n' + csvRows([['Loan ID', 'Customer', 'Principal (R)', 'Interest (R)', 'Total repayable (R)', 'Repaid (R)', 'Outstanding (R)', 'Status', 'Issue date', 'Due date', 'Interest-only rollovers']].concat(d.loans.map(l => { const k = loanCalc(l); return [l.id, cName(l.customerId), l.principal, k.interest, k.total, k.paid, k.outstanding, k.status, l.issue, l.due, l.rolls || 0]; }))),
+    'LOANS\r\n' + csvRows([['Loan ID', 'Customer', 'Principal (R)', 'Interest (R)', 'Total repayable (R)', 'Repaid (R)', 'Outstanding (R)', 'Status', 'Issue date', 'Due date', 'Interest-only rollovers', 'Monthly payoff (R)']].concat(d.loans.map(l => { const k = loanCalc(l); return [l.id, cName(l.customerId), l.principal, k.interest, k.total, k.paid, k.outstanding, k.status, l.issue, l.due, l.rolls || 0, l.monthly || '']; }))),
     'PAYMENTS\r\n' + csvRows([['Payment ID', 'Loan ID', 'Customer', 'Amount (R)', 'Date', 'Note', 'Type']].concat(d.payments.map(p => { const l = Store.get('loans', p.loanId); return [p.id, p.loanId, l ? cName(l.customerId) : '', p.amount, p.date, p.note, p.kind === 'interest' ? 'Interest only' : 'Payment']; })))
   ];
   download('tracklend-export-' + today() + '.csv', '\ufeff' + parts.join('\r\n\r\n'), 'text/csv;charset=utf-8');
@@ -1391,14 +1425,16 @@ document.addEventListener('click', e => {
     case 'new-note': textForm('note', d.cid); break;
     case 'new-doc': textForm('doc', d.cid); break;
     case 'paykind': setPayKind(d.v); break;
+    case 'paymonthly': { const l = Store.get('loans', $('#f_loanId').value); if (l && l.monthly > 0) { setPayKind('payment'); $('#f_amount').value = monthlyDue(l); } break; }
     case 'payfull': { const l = Store.get('loans', $('#f_loanId').value); if (l) { setPayKind('payment'); $('#f_amount').value = loanCalc(l).outstanding; } break; }
     case 'close': closeSheet(); break;
     case 'confirm-yes': { const fn = pendingConfirm; pendingConfirm = null; closeSheet(); if (fn) fn(); break; }
     case 'del': {
       const kind = d.kind, id = d.id;
-      const msgs = { customers: 'Delete this customer and all of their loans, payments, notes and documents? This cannot be undone.', loans: 'Delete this loan and all its payments? This cannot be undone.', payments: 'Delete this payment? The loan balance will go back up (an interest-only payment also moves the due date back a month).', notes: 'Delete this note?', docs: 'Delete this document record?' };
+      const msgs = { customers: 'Delete this customer and all of their loans, payments, notes and documents? This cannot be undone.', loans: 'Delete this loan and all its payments? This cannot be undone.', payments: 'Delete this payment? The loan balance will go back up (a payment that covered a month, or an interest-only payment, also moves the due date back).', notes: 'Delete this note?', docs: 'Delete this document record?' };
       confirmSheet(msgs[kind], 'Delete', () => {
         if (kind === 'payments') { const pp = Store.get('payments', id), ll = pp && Store.get('loans', pp.loanId); if (pp && pp.kind === 'interest' && ll && (ll.rolls || 0) > 0) Store.update('loans', ll.id, { rolls: ll.rolls - 1, due: ll.due === pp.rollTo && pp.rollFrom ? pp.rollFrom : addMonths(ll.due, -1) }); }
+        if (kind === 'payments') { const pp = Store.get('payments', id), ll = pp && Store.get('loans', pp.loanId); if (pp && pp.planM && ll) Store.update('loans', ll.id, { cyc: Math.max(0, r2((ll.cyc || 0) - pp.amount + (pp.planAdv || 0) * pp.planM)), due: addMonths(ll.due, -(pp.planAdv || 0)) }); }
         Store.remove(kind, id); if (kind === 'customers' || kind === 'loans' || kind === 'payments') { S.view = null; S.back = null; } render(true); toast('Deleted'); });
       break;
     }
@@ -1474,7 +1510,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'search') { S.q = e.target.value; $('#custlist').innerHTML = custListHtml(); }
-  if (e.target.id === 'f_principal') updateLoanPreview();
+  if (e.target.id === 'f_principal' || e.target.id === 'f_monthly') updateLoanPreview();
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'f_loanId') { updatePayHint(); if ($('#f_kind') && $('#f_kind').value === 'interest') setPayKind('interest'); }
